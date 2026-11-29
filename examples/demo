@@ -1,0 +1,12 @@
+<?php
+
+declare(strict_types=1);
+
+// Try it: php examples/demo, php examples/demo help greet, php examples/demo greet name=Ada --shout
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+use Cipherox\PhpCli\Application;
+
+$application = (new Application('demo', '1.0'))->discover(__DIR__, 'Cipherox\\PhpCli\\Examples');
+
+exit($application->run(array_slice($argv, 1)));

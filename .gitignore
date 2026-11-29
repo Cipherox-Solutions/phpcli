@@ -1,0 +1,11 @@
+*.db
+*.log
+/vendor/
+.phpunit.cache/
+.phpunit.result.cache
+Thumbs.db
+.idea/
+.vscode/
+.env
+*.env
+.local/

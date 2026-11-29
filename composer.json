@@ -1,0 +1,39 @@
+{
+    "name": "cipherox/phpcli",
+    "description": "A small, dependency-free PHP framework for command-line tools: one class per command, missing arguments asked interactively, key=value for scripts.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "keywords": ["cli", "console", "command-line", "prompt", "interactive"],
+    "homepage": "https://cipherox.com/open-source/",
+    "authors": [
+        { "name": "Cipherox Solutions", "homepage": "https://cipherox.com" }
+    ],
+    "require": {
+        "php": ">=8.2",
+        "ext-mbstring": "*"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Cipherox\\PhpCli\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Cipherox\\PhpCli\\Tests\\": "tests/",
+            "Cipherox\\PhpCli\\Examples\\": "examples/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse --memory-limit=512M",
+        "check": ["@analyse", "@test"]
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable"
+}

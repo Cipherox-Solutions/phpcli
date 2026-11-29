@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+/.cli export-ignore
+/.docs export-ignore
+/.github export-ignore
+/tests export-ignore
+/examples export-ignore
+/phpstan.neon export-ignore
+/phpunit.xml export-ignore
