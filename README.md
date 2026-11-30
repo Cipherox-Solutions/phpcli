@@ -170,4 +170,8 @@ composer check        # PHPStan at level max, then PHPUnit
 
 ## License
 
-Apache-2.0. Made by [Cipherox](https://cipherox.com).
+Apache-2.0
+
+---
+
+[Our open-source projects](https://cipherox.com/open-source/) · [Support our open-source work](https://cipherox.com/support/) · Made by [Cipherox](https://cipherox.com/)
