@@ -12,8 +12,11 @@ Requires PHP 8.2+ with `mbstring`. Works on Windows, Linux and macOS.
 
 ## Install
 
+phpcli is not on Packagist yet, so point Composer at this repository first:
+
 ```bash
-composer require cipherox/phpcli
+composer config repositories.phpcli vcs https://github.com/Cipherox-Solutions/phpcli
+composer require cipherox/phpcli:^0.3
 ```
 
 ## A tool in two files
