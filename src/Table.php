@@ -4,39 +4,76 @@ declare(strict_types=1);
 
 namespace Cipherox\PhpCli;
 
-/** Plain-text columns, padded to the widest cell. Headers come from the keys of the first row. */
-final class Table
+use Icphp\Core\StringList;
+
+/**
+ * Plain-text columns, padded to the widest cell:
+ * Table::of('name', 'size')->row('a.txt', 12)->row('b.txt', 3)->render().
+ */
+final readonly class Table
 {
-    /** @param list<array<string, scalar|null>> $rows */
-    public static function render(array $rows, bool $withHeader = true): string
+    private function __construct(
+        private StringList $columns,
+        private TableRowList $rows,
+        private bool $withHeader,
+    ) {
+    }
+
+    public static function of(string ...$columns): self
     {
-        if ($rows === []) {
+        if ($columns === []) {
+            throw new InvalidDefinition('A table needs at least one column.');
+        }
+        return new self(new StringList(...array_values($columns)), new TableRowList(), true);
+    }
+
+    /** One cell per column; null is empty, a bool is yes or no. */
+    public function row(string|int|float|bool|null ...$cells): self
+    {
+        if (count($cells) !== $this->columns->count()) {
+            throw new InvalidDefinition('A row needs ' . $this->columns->count() . ' cells, got ' . count($cells) . '.');
+        }
+        $texts = new StringList(...array_map(self::cellText(...), array_values($cells)));
+        return new self($this->columns, $this->rows->with(new TableRow($texts)), $this->withHeader);
+    }
+
+    /** Leaves out the header line and the dashes under it. */
+    public function withoutHeader(): self
+    {
+        return new self($this->columns, $this->rows, false);
+    }
+
+    public function isEmpty(): bool
+    {
+        return $this->rows->isEmpty();
+    }
+
+    /** The table as text, one line per row; empty when it has no rows. */
+    public function render(): string
+    {
+        if ($this->rows->isEmpty()) {
             return '';
         }
-        $columns = array_keys($rows[0]);
-        $cells = [];
-        if ($withHeader) {
-            $cells[] = array_map('strval', $columns);
-        }
-        foreach ($rows as $row) {
-            $cells[] = array_map(static fn (string $column): string => self::cellText($row[$column] ?? null), $columns);
+        $lines = array_map(static fn (TableRow $row): array => $row->cells->toArray(), $this->rows->toArray());
+        if ($this->withHeader) {
+            array_unshift($lines, $this->columns->toArray());
         }
 
-        $widths = [];
-        foreach ($cells as $line) {
+        $widths = array_fill(0, $this->columns->count(), 0);
+        foreach ($lines as $line) {
             foreach ($line as $index => $text) {
                 $widths[$index] = max($widths[$index] ?? 0, mb_strwidth($text));
             }
         }
 
         $output = '';
-        foreach ($cells as $lineNumber => $line) {
+        foreach ($lines as $lineNumber => $line) {
             $padded = [];
             foreach ($line as $index => $text) {
-                $padded[] = $text . str_repeat(' ', $widths[$index] - mb_strwidth($text));
+                $padded[] = $text . str_repeat(' ', ($widths[$index] ?? 0) - mb_strwidth($text));
             }
             $output .= rtrim(implode('  ', $padded)) . "\n";
-            if ($withHeader && $lineNumber === 0) {
+            if ($this->withHeader && $lineNumber === 0) {
                 $output .= implode('  ', array_map(static fn (int $width): string => str_repeat('-', $width), $widths)) . "\n";
             }
         }

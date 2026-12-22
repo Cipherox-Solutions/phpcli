@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Cipherox\PhpCli\Terminal;
 
-use RuntimeException;
+use Cipherox\PhpCli\TerminalException;
+use Icphp\Core\Attribute\Throws;
 
 /** The real console: STDIN, STDOUT and STDERR of the PHP process. */
 final class SystemTerminal implements Terminal
@@ -58,12 +59,14 @@ final class SystemTerminal implements Terminal
         return $line === false ? null : rtrim($line, "\r\n");
     }
 
+    #[Throws(TerminalException::class)]
     public function readKey(): KeyPress
     {
         return $this->isWindows ? $this->readWindowsKey() : $this->readPosixKey();
     }
 
     // PHP has no raw console input on Windows; PowerShell's ReadKey is the one portable way to get arrow keys.
+    #[Throws(TerminalException::class)]
     private function readWindowsKey(): KeyPress
     {
         $output = shell_exec(
@@ -71,9 +74,11 @@ final class SystemTerminal implements Terminal
             . '$k.VirtualKeyCode; [int][char]$k.Character"'
         );
         if (!is_string($output)) {
-            throw new RuntimeException('Could not read a key through PowerShell.');
+            throw new TerminalException('Could not read a key through PowerShell.');
         }
-        [$virtualKeyCode, $characterCode] = array_pad(explode("\n", trim($output)), 2, '0');
+        $codes = explode("\n", trim($output));
+        $virtualKeyCode = $codes[0];
+        $characterCode = $codes[1] ?? "0";
 
         return match ((int) $virtualKeyCode) {
             38 => new KeyPress(Key::Up),
@@ -86,11 +91,12 @@ final class SystemTerminal implements Terminal
         };
     }
 
+    #[Throws(TerminalException::class)]
     private function readPosixKey(): KeyPress
     {
         $savedMode = $this->readTerminalMode();
         if ($savedMode === '') {
-            throw new RuntimeException('Could not read the terminal mode with stty.');
+            throw new TerminalException('Could not read the terminal mode with stty.');
         }
         shell_exec('stty -icanon -echo');
         try {

@@ -2,18 +2,21 @@
 
 ## What you need
 
-- PHP 8.2 or later, with `mbstring`
+- PHP 8.4 or later, with `mbstring`
 - Composer
 - Windows, Linux or macOS
 
 ## Install
 
-phpcli is not on Packagist yet, so point Composer at its repository first:
+phpcli and [Ironclad PHP](https://github.com/Cipherox-Solutions/icphp-public), which it builds on, are not on Packagist yet. Point Composer at both repositories first; Composer reads repositories only from your own `composer.json`, so both lines are needed:
 
 ```bash
+composer config repositories.icphp vcs https://github.com/Cipherox-Solutions/icphp-public
 composer config repositories.phpcli vcs https://github.com/Cipherox-Solutions/phpcli
-composer require cipherox/phpcli:^0.3
+composer require icphp/framework:^0.2 cipherox/phpcli:^0.4
 ```
+
+phpcli needs only `icphp/core` (typed lists, maps and results). Ironclad PHP publishes it inside `icphp/framework`, so for now that package and its dependencies (about 50 packages, mostly Symfony components) come along.
 
 ## A tool in two files
 
@@ -28,7 +31,7 @@ use Cipherox\PhpCli\Application;
 $application = (new Application('tool', '1.0'))
     ->discover(__DIR__ . '/../src/Command', 'App\\Command');
 
-exit($application->run(array_slice($argv, 1)));
+exit($application->run(...array_slice($argv, 1)));
 ```
 
 One command, `src/Command/DeployCommand.php`:
@@ -37,7 +40,7 @@ One command, `src/Command/DeployCommand.php`:
 <?php
 namespace App\Command;
 
-use Cipherox\PhpCli\{Argument, Command, Console, Input, Rule};
+use Cipherox\PhpCli\{Argument, ArgumentList, Choice, ChoiceList, Command, Console, ExitCode, Input, Rule, Usage, UsageList};
 
 final class DeployCommand extends Command
 {
@@ -46,18 +49,18 @@ final class DeployCommand extends Command
         return 'Deploy the app';
     }
 
-    public function arguments(): array
+    public function arguments(): ArgumentList
     {
-        return [
-            Argument::choice('target', ['staging' => 'test server', 'prod' => 'live']),
+        return new ArgumentList(
+            Argument::choice('target', new ChoiceList(new Choice('staging', 'test server'), new Choice('prod', 'live'))),
             Argument::text('replicas', 'how many')->withDefault('2')->withRule(Rule::integer(1, 10)),
             Argument::confirm('migrate', 'run migrations first')->withDefault(true),
-        ];
+        );
     }
 
-    public function usage(): array
+    public function usage(): UsageList
     {
-        return ['target=staging' => 'deploy to staging with the defaults'];
+        return new UsageList(new Usage('target=staging', 'deploy to staging with the defaults'));
     }
 
     public function run(Input $input, Console $console): int
@@ -67,7 +70,7 @@ final class DeployCommand extends Command
             $console->muted('running migrations');
         }
         $console->success('Done.');
-        return 0;
+        return ExitCode::Success->value;
     }
 }
 ```
@@ -97,7 +100,7 @@ A command's name comes from its class: `DeployCommand` → `deploy`, `ListFilesC
 | `summary()` | yes | the one line in the menu and in `help` |
 | `run(Input, Console)` | yes | the work; its return value is the exit code |
 | `arguments()` | no | the declared arguments, in the order they are asked |
-| `usage()` | no | example calls, `arguments => what it does`, shown in the help |
+| `usage()` | no | example calls as `Usage(call, meaning)`, shown in the help |
 | `description()` | no | longer text under the summary on the help page |
 
 ## Try the example

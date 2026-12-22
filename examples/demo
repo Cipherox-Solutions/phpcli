@@ -9,4 +9,4 @@ use Cipherox\PhpCli\Application;
 
 $application = (new Application('demo', '1.0'))->discover(__DIR__, 'Cipherox\\PhpCli\\Examples');
 
-exit($application->run(array_slice($argv, 1)));
+exit($application->run(...array_slice($argv, 1)));

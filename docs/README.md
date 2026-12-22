@@ -1,6 +1,6 @@
 # phpcli documentation
 
-phpcli is a small PHP framework for command-line tools, with no dependencies. One class per command; declared arguments are asked for when missing; the menu and the help come for free.
+phpcli is a small PHP framework for command-line tools, built on Ironclad PHP's typed core. One class per command; declared arguments are asked for when missing; the menu and the help come for free.
 
 ## Start here
 
@@ -9,3 +9,7 @@ phpcli is a small PHP framework for command-line tools, with no dependencies. On
 - [Arguments and rules](arguments.md): text, choice and yes/no arguments, defaults, rules, positions and `onlyWhen`
 - [Talking to the user](console.md): output, prompts, colors and exit codes
 - [Testing a command](testing.md): `ScriptedTerminal`, scripted lines and key presses
+
+## Upgrading
+
+- [From 0.3 to 0.4](upgrading.md): every changed call, old and new

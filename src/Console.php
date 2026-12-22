@@ -6,13 +6,12 @@ namespace Cipherox\PhpCli;
 
 use Cipherox\PhpCli\Terminal\Key;
 use Cipherox\PhpCli\Terminal\Terminal;
-use Closure;
-use LogicException;
+use Icphp\Core\Attribute\Throws;
 
 /** What a command uses to talk to the user: output, tables and prompts. */
-final class Console
+final readonly class Console
 {
-    public function __construct(private readonly Terminal $terminal)
+    public function __construct(private Terminal $terminal)
     {
     }
 
@@ -52,14 +51,14 @@ final class Console
         $this->terminal->writeError($this->style('31', $text) . "\n");
     }
 
-    /** @param list<array<string, scalar|null>> $rows */
-    public function table(array $rows): void
+    public function table(Table $table): void
     {
-        $this->write(Table::render($rows));
+        $this->write($table->render());
     }
 
-    /** @param Closure(string): ?string|null $check returns an error message, or null when the answer is fine */
-    public function ask(string $question, ?string $default = null, ?Closure $check = null): string
+    /** Asks until the answer is not empty and passes the rule. */
+    #[Throws(CancelledException::class, NotInteractiveException::class)]
+    public function ask(string $question, ?string $default = null, ?Rule $rule = null): string
     {
         $this->requireInteractive($question);
         while (true) {
@@ -68,14 +67,19 @@ final class Console
             if ($answer === '' && $default !== null) {
                 $answer = $default;
             }
-            $error = $answer === '' ? 'An answer is needed.' : ($check === null ? null : $check($answer));
-            if ($error === null) {
-                return $answer;
+            if ($answer === '') {
+                $this->error('  An answer is needed.');
+                continue;
             }
-            $this->error("  $error");
+            $result = $rule?->check($answer) ?? RuleResult::ok($answer);
+            if ($result->isOk()) {
+                return $result->value();
+            }
+            $this->error('  ' . Messages::ruleViolation($result->error()));
         }
     }
 
+    #[Throws(CancelledException::class, NotInteractiveException::class)]
     public function confirm(string $question, bool $default = false): bool
     {
         $this->requireInteractive($question);
@@ -85,42 +89,39 @@ final class Console
             if ($answer === '') {
                 return $default;
             }
-            if (in_array($answer, ['y', 'yes'], true)) {
+            if ($answer === 'y' || $answer === 'yes') {
                 return true;
             }
-            if (in_array($answer, ['n', 'no'], true)) {
+            if ($answer === 'n' || $answer === 'no') {
                 return false;
             }
             $this->error('  Answer y or n.');
         }
     }
 
-    /**
-     * Arrow keys and Enter where the terminal allows it, a numbered list otherwise. Esc cancels.
-     *
-     * @param array<string, string> $choices value => description
-     */
-    public function choose(string $question, array $choices, ?string $default = null): string
+    /** Arrow keys and Enter where the terminal allows it, a numbered list otherwise. Esc cancels. Returns the value. */
+    #[Throws(CancelledException::class, NotInteractiveException::class, TerminalException::class)]
+    public function choose(string $question, ChoiceList $choices, ?string $default = null): string
     {
-        if ($choices === []) {
-            throw new LogicException("'$question' has no choices.");
+        if ($choices->isEmpty()) {
+            throw new InvalidDefinition("'$question' has no choices.");
         }
-        if ($default !== null && !array_key_exists($default, $choices)) {
-            throw new LogicException("Default '$default' of '$question' is not one of its choices.");
+        $values = array_map(static fn (Choice $choice): string => $choice->value, $choices->toArray());
+        $defaultIndex = $default === null ? 0 : array_search($default, $values, true);
+        if ($defaultIndex === false) {
+            throw new InvalidDefinition("Default '$default' of '$question' is not one of its choices.");
         }
         $this->requireInteractive($question);
         $this->line($this->style('36', '?') . " $question");
 
-        $values = array_map('strval', array_keys($choices));
-        $selectedIndex = $default === null ? 0 : (int) array_search($default, $values, true);
-
         if ($this->terminal->supportsKeys() && $this->terminal->supportsColor()) {
-            return $values[$this->chooseWithKeys($choices, $selectedIndex)];
+            return $choices->get($this->chooseWithKeys($choices, $defaultIndex))->value;
         }
-        return $this->chooseByNumber($choices, $values, $selectedIndex);
+        return $this->chooseByNumber($choices, $defaultIndex);
     }
 
-    /** Asks for a declared argument until the answer passes its checks. */
+    /** Asks for a declared argument until the answer is valid for it. */
+    #[Throws(CancelledException::class, NotInteractiveException::class, TerminalException::class)]
     public function askFor(Argument $argument): string
     {
         $question = $argument->description === '' ? $argument->name : "$argument->name: $argument->description";
@@ -130,35 +131,34 @@ final class Console
                 ArgumentType::Confirm => $this->confirm($question, $argument->default === 'y') ? 'y' : 'n',
                 ArgumentType::Text => $this->ask($question, $argument->default),
             };
-            $value = $argument->normalize($answer);
-            $error = $argument->check($value);
-            if ($error === null) {
-                return $value;
+            $result = $argument->validate($argument->normalize($answer));
+            if ($result->isOk()) {
+                return $result->value();
             }
-            $this->error("  $error");
+            $this->error('  ' . Messages::violation($result->error(), $argument));
         }
     }
 
-    /** @param non-empty-array<string, string> $choices */
-    private function chooseWithKeys(array $choices, int $selectedIndex): int
+    #[Throws(CancelledException::class, TerminalException::class)]
+    private function chooseWithKeys(ChoiceList $choices, int $selectedIndex): int
     {
-        $count = count($choices);
+        $count = $choices->count();
         $this->write("\033[?25l");
         try {
             $this->write($this->renderChoices($choices, $selectedIndex));
             while (true) {
                 $press = $this->terminal->readKey();
-                if ($press->key === Key::Enter) {
-                    return $selectedIndex;
-                }
-                if ($press->key === Key::Escape) {
-                    throw new CancelledException('Cancelled.');
-                }
-                $selectedIndex = match ($press->key) {
+                $next = match ($press->key) {
+                    Key::Enter => null,
+                    Key::Escape => throw new CancelledException(CancelReason::Escape),
                     Key::Up => ($selectedIndex - 1 + $count) % $count,
                     Key::Down => ($selectedIndex + 1) % $count,
-                    default => $selectedIndex,
+                    Key::Character, Key::Other => $selectedIndex,
                 };
+                if ($next === null) {
+                    return $selectedIndex;
+                }
+                $selectedIndex = $next;
                 $this->write("\033[{$count}A" . $this->renderChoices($choices, $selectedIndex));
             }
         } finally {
@@ -166,62 +166,60 @@ final class Console
         }
     }
 
-    /**
-     * @param non-empty-array<string, string> $choices
-     * @param list<string> $values
-     */
-    private function chooseByNumber(array $choices, array $values, int $defaultIndex): string
+    #[Throws(CancelledException::class)]
+    private function chooseByNumber(ChoiceList $choices, int $defaultIndex): string
     {
         $this->write($this->renderChoices($choices, null));
         while (true) {
             $this->write('  number or value' . $this->style('2', ' (' . ($defaultIndex + 1) . ')') . ' ');
             $answer = trim($this->readLineOrCancel());
             if ($answer === '') {
-                return $values[$defaultIndex];
+                return $choices->get($defaultIndex)->value;
             }
-            if (ctype_digit($answer) && isset($values[(int) $answer - 1])) {
-                return $values[(int) $answer - 1];
+            if (ctype_digit($answer) && $choices->has((int) $answer - 1)) {
+                return $choices->get((int) $answer - 1)->value;
             }
-            if (array_key_exists($answer, $choices)) {
-                return $answer;
+            foreach ($choices as $choice) {
+                if ($choice->value === $answer) {
+                    return $answer;
+                }
             }
             $this->error("  '$answer' is not one of the choices.");
         }
     }
 
-    /** @param non-empty-array<string, string> $choices */
-    private function renderChoices(array $choices, ?int $selectedIndex): string
+    private function renderChoices(ChoiceList $choices, ?int $selectedIndex): string
     {
-        $width = max(array_map(static fn (string|int $value): int => mb_strwidth((string) $value), array_keys($choices)));
+        $width = 0;
+        foreach ($choices as $choice) {
+            $width = max($width, mb_strwidth($choice->value));
+        }
         $output = '';
-        $index = 0;
-        foreach ($choices as $value => $description) {
-            $label = str_pad((string) $value, $width + 2 + strlen((string) $value) - mb_strwidth((string) $value)) . $this->style('2', $description);
+        foreach ($choices as $index => $choice) {
+            $value = $choice->value;
+            $label = str_pad($value, $width + 2 + strlen($value) - mb_strwidth($value)) . $this->style('2', $choice->description);
             $marker = match (true) {
                 $selectedIndex === null => str_pad((string) ($index + 1), 3, ' ', STR_PAD_LEFT) . ')',
                 $selectedIndex === $index => $this->style('36', '  ❯'),
                 default => '   ',
             };
-            $line = $selectedIndex === $index ? $this->style('36', (string) $value) . substr($label, strlen((string) $value)) : $label;
+            $line = $selectedIndex === $index ? $this->style('36', $value) . substr($label, strlen($value)) : $label;
             $output .= "\r\033[2K$marker $line\n";
-            $index++;
         }
         return $selectedIndex === null ? str_replace("\r\033[2K", '', $output) : $output;
     }
 
+    #[Throws(CancelledException::class)]
     private function readLineOrCancel(): string
     {
-        $line = $this->terminal->readLine();
-        if ($line === null) {
-            throw new CancelledException('Input closed.');
-        }
-        return $line;
+        return $this->terminal->readLine() ?? throw new CancelledException(CancelReason::InputClosed);
     }
 
+    #[Throws(NotInteractiveException::class)]
     private function requireInteractive(string $question): void
     {
         if (!$this->terminal->isInteractive()) {
-            throw new UsageException("'$question' needs an answer, and the input is not interactive.");
+            throw new NotInteractiveException($question);
         }
     }
 

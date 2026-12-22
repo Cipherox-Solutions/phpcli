@@ -1,6 +1,6 @@
 # phpcli
 
-A small PHP framework for command-line tools, with no dependencies.
+A small PHP framework for command-line tools, built on Ironclad PHP's typed core.
 
 - **One class per command.** Write `summary()` and `run()`, drop the file in a folder, done.
 - **Declared arguments are asked when missing.** A person at the keyboard gets a prompt: text, a yes/no, or a list picked with the arrow keys. A script passes `name=value` and gets a clear error with exit code 2 instead of a hanging prompt.
@@ -8,16 +8,19 @@ A small PHP framework for command-line tools, with no dependencies.
 - **Help is generated** from each command's summary, usage lines and arguments.
 - **Testable.** `ScriptedTerminal` feeds lines and key presses and collects the output, so a command's prompts are tested without a console.
 
-Requires PHP 8.2+ with `mbstring`. Works on Windows, Linux and macOS.
+Requires PHP 8.4+ with `mbstring`. Works on Windows, Linux and macOS.
 
 ## Install
 
-phpcli is not on Packagist yet, so point Composer at this repository first:
+phpcli and [Ironclad PHP](https://github.com/Cipherox-Solutions/icphp-public), which it builds on, are not on Packagist yet. Point Composer at both repositories first; Composer reads repositories only from your own `composer.json`, so both lines are needed:
 
 ```bash
+composer config repositories.icphp vcs https://github.com/Cipherox-Solutions/icphp-public
 composer config repositories.phpcli vcs https://github.com/Cipherox-Solutions/phpcli
-composer require cipherox/phpcli:^0.3
+composer require icphp/framework:^0.2 cipherox/phpcli:^0.4
 ```
+
+phpcli needs only `icphp/core` (typed lists, maps and results). Ironclad PHP publishes it inside `icphp/framework`, so for now that package and its dependencies (about 50 packages, mostly Symfony components) come along.
 
 ## A tool in two files
 
@@ -32,7 +35,7 @@ use Cipherox\PhpCli\Application;
 $application = (new Application('tool', '1.0'))
     ->discover(__DIR__ . '/../src/Command', 'App\\Command');
 
-exit($application->run(array_slice($argv, 1)));
+exit($application->run(...array_slice($argv, 1)));
 ```
 
 `src/Command/DeployCommand.php`:
@@ -41,7 +44,7 @@ exit($application->run(array_slice($argv, 1)));
 <?php
 namespace App\Command;
 
-use Cipherox\PhpCli\{Argument, Command, Console, Input, Rule};
+use Cipherox\PhpCli\{Argument, ArgumentList, Choice, ChoiceList, Command, Console, ExitCode, Input, Rule, Usage, UsageList};
 
 final class DeployCommand extends Command
 {
@@ -50,18 +53,18 @@ final class DeployCommand extends Command
         return 'Deploy the app';
     }
 
-    public function arguments(): array
+    public function arguments(): ArgumentList
     {
-        return [
-            Argument::choice('target', ['staging' => 'test server', 'prod' => 'live']),
+        return new ArgumentList(
+            Argument::choice('target', new ChoiceList(new Choice('staging', 'test server'), new Choice('prod', 'live'))),
             Argument::text('replicas', 'how many')->withDefault('2')->withRule(Rule::integer(1, 10)),
             Argument::confirm('migrate', 'run migrations first')->withDefault(true),
-        ];
+        );
     }
 
-    public function usage(): array
+    public function usage(): UsageList
     {
-        return ['target=staging' => 'deploy to staging with the defaults'];
+        return new UsageList(new Usage('target=staging', 'deploy to staging with the defaults'));
     }
 
     public function run(Input $input, Console $console): int
@@ -71,7 +74,7 @@ final class DeployCommand extends Command
             $console->muted('running migrations');
         }
         $console->success('Done.');
-        return 0;
+        return ExitCode::Success->value;
     }
 }
 ```
@@ -93,6 +96,7 @@ The menu, the help and the prompts come from these declarations; nothing else is
 - [Arguments and rules](docs/arguments.md): text, choice and yes/no arguments, defaults, rules, positions and `onlyWhen`
 - [Talking to the user](docs/console.md): output, prompts, colors and exit codes
 - [Testing a command](docs/testing.md): `ScriptedTerminal`, scripted lines and key presses
+- [Upgrading from 0.3](docs/upgrading.md): every changed call, old and new
 
 Also on [cipherox.com/open-source/phpcli/docs/](https://cipherox.com/open-source/phpcli/docs/).
 
@@ -104,7 +108,7 @@ Also on [cipherox.com/open-source/phpcli/docs/](https://cipherox.com/open-source
 
 ```bash
 composer install
-composer check        # PHPStan at level max, then PHPUnit
+composer check        # generated types up to date, PHPStan at level max with Ironclad PHP's rules, then PHPUnit
 ```
 
 ## License

@@ -4,56 +4,49 @@ declare(strict_types=1);
 
 namespace Cipherox\PhpCli;
 
-use Closure;
+use Cipherox\PhpCli\Rules\EmailRule;
+use Cipherox\PhpCli\Rules\ExistingDirectoryRule;
+use Cipherox\PhpCli\Rules\ExistingFileRule;
+use Cipherox\PhpCli\Rules\IntegerRule;
+use Cipherox\PhpCli\Rules\PatternRule;
+use Cipherox\PhpCli\Rules\UrlRule;
 
-/** Ready-made checks for Argument::withRule(). Any Closure(string): ?string works as well. */
-final class Rule
+/**
+ * A check on a value, for Argument::withRule() and Console::ask(). Use a ready-made one, or extend this class:
+ * check() returns RuleResult::ok($value), or RuleResult::err() with a RuleViolation.
+ */
+abstract class Rule
 {
-    /** @return Closure(string): ?string */
-    public static function pattern(string $regularExpression, string $message): Closure
+    abstract public function check(string $value): RuleResult;
+
+    /** The value matches the regular expression; $message says what is expected ("lower case and dashes"). */
+    final public static function pattern(string $regularExpression, string $message): self
     {
-        return static fn (string $value): ?string => preg_match($regularExpression, $value) === 1 ? null : $message;
+        return new PatternRule($regularExpression, $message);
     }
 
-    /** @return Closure(string): ?string */
-    public static function integer(?int $minimum = null, ?int $maximum = null): Closure
+    final public static function integer(?int $minimum = null, ?int $maximum = null): self
     {
-        return static function (string $value) use ($minimum, $maximum): ?string {
-            $number = filter_var($value, FILTER_VALIDATE_INT);
-            if ($number === false) {
-                return 'must be a whole number';
-            }
-            if ($minimum !== null && $number < $minimum) {
-                return "must be at least $minimum";
-            }
-            if ($maximum !== null && $number > $maximum) {
-                return "must be at most $maximum";
-            }
-            return null;
-        };
+        return new IntegerRule($minimum, $maximum);
     }
 
-    /** @return Closure(string): ?string */
-    public static function email(): Closure
+    final public static function email(): self
     {
-        return static fn (string $value): ?string => filter_var($value, FILTER_VALIDATE_EMAIL) === false ? 'must be an email address' : null;
+        return new EmailRule();
     }
 
-    /** @return Closure(string): ?string */
-    public static function url(): Closure
+    final public static function url(): self
     {
-        return static fn (string $value): ?string => filter_var($value, FILTER_VALIDATE_URL) === false ? 'must be a URL' : null;
+        return new UrlRule();
     }
 
-    /** @return Closure(string): ?string */
-    public static function existingDirectory(): Closure
+    final public static function existingDirectory(): self
     {
-        return static fn (string $value): ?string => is_dir($value) ? null : "no directory at $value";
+        return new ExistingDirectoryRule();
     }
 
-    /** @return Closure(string): ?string */
-    public static function existingFile(): Closure
+    final public static function existingFile(): self
     {
-        return static fn (string $value): ?string => is_file($value) ? null : "no file at $value";
+        return new ExistingFileRule();
     }
 }

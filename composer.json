@@ -1,20 +1,30 @@
 {
     "name": "cipherox/phpcli",
-    "description": "A small, dependency-free PHP framework for command-line tools: one class per command, missing arguments asked interactively, key=value for scripts.",
+    "description": "A small, strictly typed PHP framework for command-line tools: one class per command, missing arguments asked interactively, key=value for scripts. Built on Ironclad PHP.",
     "type": "library",
     "license": "Apache-2.0",
-    "keywords": ["cli", "console", "command-line", "prompt", "interactive"],
+    "keywords": ["cli", "console", "command-line", "prompt", "interactive", "strict"],
     "homepage": "https://cipherox.com/open-source/",
     "authors": [
         { "name": "Cipherox Solutions", "homepage": "https://cipherox.com" }
     ],
+    "repositories": {
+        "icphp": { "type": "vcs", "url": "https://github.com/Cipherox-Solutions/icphp-public" }
+    },
     "require": {
-        "php": ">=8.2",
-        "ext-mbstring": "*"
+        "php": ">=8.4",
+        "ext-mbstring": "*",
+        "icphp/core": "^0.2"
     },
     "require-dev": {
+        "ergebnis/phpstan-rules": "^2.19",
+        "icphp/framework": "^0.2",
+        "nikic/php-parser": "^5.4",
+        "phpstan/extension-installer": "^1.4",
         "phpstan/phpstan": "^2.1",
-        "phpunit/phpunit": "^11.5"
+        "phpstan/phpstan-strict-rules": "^2.0",
+        "phpunit/phpunit": "^12.0",
+        "shipmonk/phpstan-rules": "^4.0"
     },
     "autoload": {
         "psr-4": {
@@ -29,11 +39,15 @@
     },
     "scripts": {
         "test": "phpunit",
-        "analyse": "phpstan analyse --memory-limit=512M",
-        "check": ["@analyse", "@test"]
+        "analyse": "phpstan analyse --memory-limit=1G --no-progress",
+        "types": "icphp-core check",
+        "check": ["@types", "@analyse", "@test"]
     },
     "config": {
-        "sort-packages": true
+        "sort-packages": true,
+        "allow-plugins": {
+            "phpstan/extension-installer": true
+        }
     },
     "minimum-stability": "stable"
 }

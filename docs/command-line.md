@@ -11,7 +11,7 @@ tool <command> [words] [name=value] [--flag] [-- words]
 | `--force` | the same as `force=y`; `$input->flag('force')` when declared as `Argument::confirm` |
 | `-- a=b` | everything after `--` is a word |
 
-Options that are not declared arguments are kept: `$input->undeclaredOptions()` gives them all, for commands that take free `NAME=VALUE` pairs.
+Options that are not declared arguments are kept: `$input->undeclaredOptions()` gives them all as a `StringMap`, for commands that take free `NAME=VALUE` pairs.
 
 ## How a declared argument gets its value
 
@@ -32,10 +32,10 @@ Anything else, such as a pipe, a CI job or `< /dev/null`, is a script: nothing i
 
 | Method | Returns |
 |---|---|
-| `$input->value('name')` | the resolved value of a declared argument, as a string |
+| `$input->value('name')` | the resolved value of a declared argument, as a string; an undeclared name throws `InvalidDefinition` |
 | `$input->flag('name')` | a declared yes/no argument as a `bool` |
 | `$input->option('name')` | any `name=value` as given, or `null` |
-| `$input->options()` | every option as given |
-| `$input->undeclaredOptions()` | the options that are not declared arguments |
+| `$input->options()` | every option as given, as a `StringMap` |
+| `$input->undeclaredOptions()` | the options that are not declared arguments, as a `StringMap` |
 | `$input->positional(0)` | a word by position, or `null` |
-| `$input->positionals()` | every word |
+| `$input->positionals()` | every word, as a `StringList` |

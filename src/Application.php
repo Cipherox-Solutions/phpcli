@@ -6,12 +6,15 @@ namespace Cipherox\PhpCli;
 
 use Cipherox\PhpCli\Terminal\SystemTerminal;
 use Cipherox\PhpCli\Terminal\Terminal;
-use LogicException;
+use Icphp\Core\Attribute\Throws;
+use Icphp\Core\StringList;
+use Icphp\Core\StringMap;
 use ReflectionClass;
 use Throwable;
 
 /**
- * The tool: a set of commands and the rules for calling them.
+ * The tool: a set of commands and the rules for calling them. It is the adapter that turns phpcli's typed
+ * failures into text and exit codes.
  *
  *   tool                      interactive menu (help when not interactive)
  *   tool help [command]       command list, or one command's help
@@ -19,36 +22,33 @@ use Throwable;
  */
 final class Application
 {
-    public const EXIT_SUCCESS = 0;
-    public const EXIT_FAILURE = 1;
-    public const EXIT_USAGE = 2;
-    public const EXIT_CANCELLED = 130;
-
-    /** @var array<string, Command> */
-    private array $commands = [];
+    private CommandMap $commands;
     private readonly Console $console;
 
     public function __construct(
         private readonly string $name,
         private readonly string $version = '',
-        private readonly Terminal $terminal = new SystemTerminal(),
+        Terminal $terminal = new SystemTerminal(),
     ) {
+        $this->commands = new CommandMap();
         $this->console = new Console($terminal);
     }
 
     public function add(Command ...$commands): self
     {
+        $byName = $this->commands->toArray();
         foreach ($commands as $command) {
             $commandName = $command->name();
             if ($commandName === 'help') {
-                throw new LogicException("'help' is built in; " . $command::class . ' cannot use that name.');
+                throw new InvalidDefinition("'help' is built in; " . $command::class . ' cannot use that name.');
             }
-            if (isset($this->commands[$commandName])) {
-                throw new LogicException("Two commands are named '$commandName': " . $this->commands[$commandName]::class . ' and ' . $command::class);
+            if (array_key_exists($commandName, $byName)) {
+                throw new InvalidDefinition("Two commands are named '$commandName': " . $byName[$commandName]::class . ' and ' . $command::class);
             }
-            $this->commands[$commandName] = $command;
+            $byName[$commandName] = $command;
         }
-        ksort($this->commands);
+        ksort($byName);
+        $this->commands = CommandMap::fromIterable($byName);
         return $this;
     }
 
@@ -60,7 +60,7 @@ final class Application
     {
         $files = glob(rtrim($directory, '/\\') . DIRECTORY_SEPARATOR . '*.php');
         if ($files === false || !is_dir($directory)) {
-            throw new LogicException("Command folder '$directory' does not exist.");
+            throw new InvalidDefinition("Command folder '$directory' does not exist.");
         }
         foreach ($files as $file) {
             $className = rtrim($namespace, '\\') . '\\' . basename($file, '.php');
@@ -68,7 +68,7 @@ final class Application
                 require_once $file;
             }
             if (!class_exists($className)) {
-                throw new LogicException("$file does not define $className.");
+                throw new InvalidDefinition("$file does not define $className.");
             }
             $class = new ReflectionClass($className);
             if ($class->isAbstract() || !$class->isSubclassOf(Command::class)) {
@@ -81,103 +81,111 @@ final class Application
         return $this;
     }
 
-    /** @return array<string, Command> by name */
-    public function commands(): array
+    /** The commands by name, sorted. */
+    public function commands(): CommandMap
     {
         return $this->commands;
     }
 
-    /**
-     * Runs the tool and returns the exit code; pass it to exit().
-     *
-     * @param list<string> $arguments the command line without the script name: array_slice($argv, 1)
-     */
-    public function run(array $arguments): int
+    /** Runs the tool and returns the exit code: exit($app->run(...array_slice($argv, 1))). */
+    public function run(string ...$arguments): int
     {
         try {
-            return $this->dispatch($arguments);
-        } catch (UnknownCommandException $unknownCommand) {
-            $this->console->error($unknownCommand->getMessage());
-            return self::EXIT_USAGE;
+            return $this->dispatch(new StringList(...array_values($arguments)));
         } catch (CancelledException $cancelled) {
-            $this->console->error($cancelled->getMessage());
-            return self::EXIT_CANCELLED;
+            $this->console->error(Messages::cancelled($cancelled));
+            return ExitCode::Cancelled->value;
         } catch (Throwable $failure) {
             $this->console->error('Error: ' . $failure->getMessage());
             $this->console->error('  ' . $failure::class . ' at ' . $failure->getFile() . ':' . $failure->getLine());
             if (getenv('PHPCLI_DEBUG') !== false) {
                 $this->console->error($failure->getTraceAsString());
             }
-            return self::EXIT_FAILURE;
+            return ExitCode::Failure->value;
         }
     }
 
-    /** @param list<string> $arguments */
-    private function dispatch(array $arguments): int
+    #[Throws(CancelledException::class, TerminalException::class)]
+    private function dispatch(StringList $arguments): int
     {
-        $commandName = $arguments[0] ?? null;
-        $rest = array_slice($arguments, 1);
-
+        $commandName = $arguments->first();
         if ($commandName === null) {
             return $this->console->isInteractive() ? $this->runMenu() : $this->printCommandList();
         }
+        $rest = $arguments->without(0);
         if (in_array($commandName, ['help', '--help', '-h'], true)) {
-            return isset($rest[0]) ? $this->printCommandHelp($this->findCommand($rest[0])) : $this->printCommandList();
+            $helpFor = $rest->first();
+            return $helpFor === null ? $this->printCommandList() : $this->printHelpFor($helpFor);
         }
         if (in_array($commandName, ['--version', '-V'], true)) {
             $this->console->line(trim("$this->name $this->version"));
-            return self::EXIT_SUCCESS;
+            return ExitCode::Success->value;
         }
-        $command = $this->findCommand($commandName);
-        if (in_array('--help', $rest, true) || in_array('-h', $rest, true)) {
-            return $this->printCommandHelp($command);
+        if ($rest->contains('--help') || $rest->contains('-h')) {
+            return $this->printHelpFor($commandName);
         }
-        return $this->runCommand($command, Input::fromTokens($rest), false);
+        $result = $this->findCommand($commandName);
+        if ($result->isErr()) {
+            return $this->reportUnknownCommand($result->error());
+        }
+        return $this->runCommand($result->value(), Input::fromTokens(...$rest->toArray()), false);
     }
 
+    private function printHelpFor(string $commandName): int
+    {
+        $result = $this->findCommand($commandName);
+        return $result->isOk() ? $this->printCommandHelp($result->value()) : $this->reportUnknownCommand($result->error());
+    }
+
+    private function reportUnknownCommand(UnknownCommand $unknown): int
+    {
+        $this->console->error(Messages::unknownCommand($unknown, $this->name));
+        return ExitCode::Usage->value;
+    }
+
+    #[Throws(CancelledException::class, TerminalException::class)]
     private function runCommand(Command $command, Input $input, bool $askEveryArgument): int
     {
         try {
-            $values = [];
+            $values = new StringMap();
             foreach ($command->arguments() as $argument) {
-                $values[$argument->name] = $argument->appliesGiven($values)
+                $value = $argument->appliesGiven($values)
                     ? $this->resolveArgument($argument, $input, $askEveryArgument)
                     : $this->resolveInapplicableArgument($argument, $input);
+                $values = $values->with($argument->name, $value);
             }
             return $command->run($input->withArgumentValues($values), $this->console);
         } catch (UsageException $usageError) {
-            $this->console->error($usageError->getMessage());
+            $this->console->error(Messages::usage($usageError));
             $this->console->error("Run: $this->name help {$command->name()}");
-            return self::EXIT_USAGE;
+            return ExitCode::Usage->value;
         }
     }
 
     // A given value must be valid; a missing one takes its default, or is asked, or is an error when nobody can answer.
+    #[Throws(UsageException::class, CancelledException::class, TerminalException::class)]
     private function resolveArgument(Argument $argument, Input $input, bool $askEveryArgument): string
     {
         $given = $this->givenValue($argument, $input);
         if ($given !== null) {
-            $value = $argument->normalize($given);
-            $error = $argument->check($value);
-            if ($error === null) {
-                return $value;
+            $result = $argument->validate($argument->normalize($given));
+            if ($result->isOk()) {
+                return $result->value();
             }
             if (!$this->console->isInteractive()) {
-                throw new UsageException($error);
+                throw new InvalidValueException($argument, $result->error());
             }
-            $this->console->error($error);
+            $this->console->error(Messages::violation($result->error(), $argument));
             return $this->console->askFor($argument);
         }
         if ($this->console->isInteractive() && ($askEveryArgument || $argument->isRequired())) {
             return $this->console->askFor($argument);
         }
-        if ($argument->default !== null) {
-            return $argument->default;
-        }
-        throw new UsageException('Missing ' . ($argument->position === null ? "$argument->name=<value>" : "<$argument->name>") . '.');
+        return $argument->default ?? throw new MissingArgumentException($argument);
     }
 
     // An argument that does not apply is never asked, but a value given for it must still be valid.
+    #[Throws(UsageException::class, CancelledException::class, TerminalException::class)]
     private function resolveInapplicableArgument(Argument $argument, Input $input): string
     {
         return $this->givenValue($argument, $input) === null
@@ -190,42 +198,47 @@ final class Application
         return ($argument->position === null ? null : $input->positional($argument->position)) ?? $input->option($argument->name);
     }
 
+    #[Throws(TerminalException::class)]
     private function runMenu(): int
     {
-        if ($this->commands === []) {
+        if ($this->commands->isEmpty()) {
             return $this->printCommandList();
         }
-        $choices = array_map(static fn (Command $command): string => $command->summary(), $this->commands);
+        $choices = new ChoiceList();
+        foreach ($this->commands as $commandName => $command) {
+            $choices = $choices->with(new Choice($commandName, $command->summary()));
+        }
         while (true) {
             $this->console->line();
             try {
                 $commandName = $this->console->choose(trim("$this->name $this->version") . ' (Esc to quit)', $choices);
-            } catch (CancelledException) {
-                return self::EXIT_SUCCESS;
+            } catch (CancelledException | NotInteractiveException) {
+                return ExitCode::Success->value;
             }
             try {
-                $exitCode = $this->runCommand($this->commands[$commandName], new Input(), true);
+                $exitCode = $this->runCommand($this->commands->get($commandName), new Input(), true);
             } catch (CancelledException) {
-                $exitCode = self::EXIT_CANCELLED;
+                $exitCode = ExitCode::Cancelled->value;
             }
             $this->console->muted("exit $exitCode");
         }
     }
 
-    private function findCommand(string $commandName): Command
+    private function findCommand(string $commandName): CommandResult
     {
-        if (isset($this->commands[$commandName])) {
-            return $this->commands[$commandName];
+        if ($this->commands->has($commandName)) {
+            return CommandResult::ok($this->commands->get($commandName));
         }
         $closest = null;
-        foreach (array_keys($this->commands) as $candidate) {
+        $closestDistance = PHP_INT_MAX;
+        foreach ($this->commands->keys() as $candidate) {
             $distance = levenshtein($commandName, $candidate);
-            if ($distance <= 2 && ($closest === null || $distance < $closest[1])) {
-                $closest = [$candidate, $distance];
+            if ($distance <= 2 && $distance < $closestDistance) {
+                $closest = $candidate;
+                $closestDistance = $distance;
             }
         }
-        $hint = $closest === null ? "Run: $this->name help" : "Did you mean '$closest[0]'?";
-        throw new UnknownCommandException("Unknown command '$commandName'. $hint");
+        return CommandResult::err(new UnknownCommand($commandName, $closest));
     }
 
     private function printCommandList(): int
@@ -234,13 +247,12 @@ final class Application
         $this->console->line();
         $this->console->line("Usage: $this->name <command> [words] [name=value] [--flag]");
         $this->console->line();
-        $rows = array_values(array_map(
-            static fn (Command $command): array => ['command' => $command->name(), 'summary' => $command->summary()],
-            $this->commands,
-        ));
-        $rows[] = ['command' => 'help', 'summary' => 'this list, or help <command> for one command'];
-        $this->console->write(Table::render($rows, false));
-        return self::EXIT_SUCCESS;
+        $table = Table::of('command', 'summary')->withoutHeader();
+        foreach ($this->commands as $commandName => $command) {
+            $table = $table->row($commandName, $command->summary());
+        }
+        $this->console->table($table->row('help', 'this list, or help <command> for one command'));
+        return ExitCode::Success->value;
     }
 
     private function printCommandHelp(Command $command): int
@@ -251,39 +263,39 @@ final class Application
             $this->console->line($command->description());
         }
         $usage = $command->usage();
-        if ($usage !== []) {
+        if (!$usage->isEmpty()) {
             $this->console->line();
             $this->console->line('Usage:');
-            $rows = [];
-            foreach ($usage as $call => $meaning) {
-                $rows[] = ['call' => "  $this->name {$command->name()} $call", 'meaning' => $meaning];
+            $table = Table::of('call', 'meaning')->withoutHeader();
+            foreach ($usage as $example) {
+                $table = $table->row("  $this->name {$command->name()} $example->call", $example->meaning);
             }
-            $this->console->write(Table::render($rows, false));
+            $this->console->table($table);
         }
         $arguments = $command->arguments();
-        if ($arguments !== []) {
+        if (!$arguments->isEmpty()) {
             $this->console->line();
             $this->console->line('Arguments:');
-            $rows = [];
+            $table = Table::of('name', 'about')->withoutHeader();
             foreach ($arguments as $argument) {
-                $rows[] = ['name' => '  ' . $argument->usageLabel(), 'about' => $this->describeArgument($argument)];
+                $table = $table->row('  ' . $argument->usageLabel(), $this->describeArgument($argument));
             }
-            $this->console->write(Table::render($rows, false));
+            $this->console->table($table);
         }
-        return self::EXIT_SUCCESS;
+        return ExitCode::Success->value;
     }
 
     private function describeArgument(Argument $argument): string
     {
         $parts = $argument->description === '' ? [] : [$argument->description];
         if ($argument->type === ArgumentType::Choice) {
-            $parts[] = 'one of: ' . implode(', ', array_keys($argument->choices));
+            $parts[] = 'one of: ' . implode(', ', $argument->choiceValues()->toArray());
         }
         if ($argument->type === ArgumentType::Confirm) {
             $parts[] = 'y or n';
         }
-        if ($argument->onlyWhenArgument !== null) {
-            $parts[] = "only for $argument->onlyWhenArgument " . implode(', ', $argument->onlyWhenValues);
+        if ($argument->condition !== null) {
+            $parts[] = "only for {$argument->condition->argument} " . implode(', ', $argument->condition->values->toArray());
         }
         $parts[] = $argument->default === null ? 'required' : "default: $argument->default";
         return implode('; ', $parts);

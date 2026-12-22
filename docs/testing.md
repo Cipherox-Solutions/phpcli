@@ -4,25 +4,28 @@
 
 ```php
 use Cipherox\PhpCli\Application;
+use Cipherox\PhpCli\ExitCode;
 use Cipherox\PhpCli\Testing\ScriptedTerminal;
 
-$terminal = new ScriptedTerminal(['staging']);           // lines typed, in order
+$terminal = ScriptedTerminal::interactive('staging');     // lines typed, in order
 $application = (new Application('tool', '', $terminal))->add(new DeployCommand());
 
-$this->assertSame(0, $application->run(['deploy']));
+$this->assertSame(ExitCode::Success->value, $application->run('deploy'));
 $this->assertStringContainsString('Deploying to staging', $terminal->output());
 ```
 
 ## What it can script
 
-| Constructor argument | Meaning |
+| Call | Meaning |
 |---|---|
-| `$lines` | lines returned to prompts, in order; `null` means the input closed |
-| `$keys` | key presses for choice lists, such as `new KeyPress(Key::Down)`; a non-empty list turns key support on |
-| `$interactive` | `false` behaves like a script: nothing is asked |
-| `$ansi` | whether colors and redrawn choice lists are on |
+| `ScriptedTerminal::interactive(...$lines)` | lines returned to prompts, in order; `null` means the input closed |
+| `->withKeys(...$keys)` | key presses for choice lists, such as `new KeyPress(Key::Down)`; keys turn key support on |
+| `->withAnsi()` | colors and redrawn choice lists on |
+| `ScriptedTerminal::nonInteractive()` | behaves like a script: nothing is asked |
 
-`ScriptedTerminal::nonInteractive()` is a script run with no input, for testing the exit code 2 paths.
+Each `with…` call returns a new terminal.
+
+Use `nonInteractive()` to test the exit code 2 paths.
 
 ## What it collects
 
@@ -37,10 +40,10 @@ Reading more input than was scripted fails the test instead of hanging.
 ```php
 use Cipherox\PhpCli\Terminal\{Key, KeyPress};
 
-$terminal = new ScriptedTerminal([], [new KeyPress(Key::Down), new KeyPress(Key::Enter)]);
+$terminal = ScriptedTerminal::interactive()->withKeys(new KeyPress(Key::Down), new KeyPress(Key::Enter))->withAnsi();
 ```
 
-Key presses go in the second argument: `Key::Up`, `Key::Down`, `Key::Enter`, `Key::Escape`, and `KeyPress::character('y')` for a typed character.
+Key presses go to `withKeys()`, and an arrow-key list needs `withAnsi()` too: `Key::Up`, `Key::Down`, `Key::Enter`, `Key::Escape`, and `KeyPress::character('y')` for a typed character.
 
 ## The menu
 
