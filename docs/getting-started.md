@@ -12,7 +12,7 @@ phpcli has no dependencies besides PHP. It is not on Packagist yet, so point Com
 
 ```bash
 composer config repositories.phpcli vcs https://github.com/Cipherox-Solutions/phpcli
-composer require cipherox/phpcli:^0.5
+composer require cipherox/phpcli:^0.6
 ```
 
 Composer reads the repository through GitHub's API, which allows 60 requests an hour without a token. If it stops with "Could not authenticate against github.com", give Composer a token (`composer config -g github-oauth.github.com <token>`) or let it clone with git instead:

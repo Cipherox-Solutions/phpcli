@@ -27,6 +27,18 @@ final class PatternRule extends Rule
         }
     }
 
+    // JSON Schema has no PCRE flags, so a pattern with flags is left out rather than changed.
+    public function schema(): array
+    {
+        $delimiter = $this->regularExpression[0];
+        $closing = ['(' => ')', '[' => ']', '{' => '}', '<' => '>'][$delimiter] ?? $delimiter;
+        $end = strrpos($this->regularExpression, $closing);
+        if ($end === false || $end === 0 || $end !== strlen($this->regularExpression) - 1) {
+            return [];
+        }
+        return ['pattern' => substr($this->regularExpression, 1, $end - 1)];
+    }
+
     public function check(string $value): RuleResult
     {
         return preg_match($this->regularExpression, $value) === 1

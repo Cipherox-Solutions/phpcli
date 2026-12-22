@@ -19,6 +19,16 @@ abstract class Rule
 {
     abstract public function check(string $value): RuleResult;
 
+    /**
+     * What the rule adds to the argument's JSON Schema, for editors: ['minimum' => 1]. Empty when it cannot say.
+     *
+     * @return array<string, mixed>
+     */
+    public function schema(): array
+    {
+        return [];
+    }
+
     /** The value matches the regular expression; $message says what is expected ("lower case and dashes"). */
     final public static function pattern(string $regularExpression, string $message): self
     {

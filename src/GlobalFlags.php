@@ -6,16 +6,17 @@ namespace Cipherox\PhpCli;
 
 /**
  * @internal The flags every command takes, before or after the command name, up to "--":
- * -s/--silent, --json, --output=text|json|kv, -n/--no-interaction.
+ * -s/--silent, --json, --output=text|json|kv, -n/--no-interaction, --save=file.
  */
 final readonly class GlobalFlags
 {
-    public const array RESERVED_NAMES = ['help', 'silent', 'json', 'output', 'no-interaction'];
+    public const array RESERVED_NAMES = ['help', 'silent', 'json', 'output', 'no-interaction', 'save'];
 
     /** @param list<string> $rest the words that are not global flags, in order */
     private function __construct(
         public Mode $mode,
         public array $rest,
+        public ?string $save = null,
     ) {
     }
 
@@ -28,6 +29,7 @@ final readonly class GlobalFlags
         $format = null;
         $silent = false;
         $noInteraction = false;
+        $save = null;
         $rest = [];
         $onlyPositionalsFollow = false;
 
@@ -51,12 +53,17 @@ final readonly class GlobalFlags
                 $silent = true;
             } elseif ($word === '-n' || $word === '--no-interaction') {
                 $noInteraction = true;
+            } elseif (str_starts_with($word, '--save=')) {
+                $save = substr($word, strlen('--save='));
+                if ($save === '') {
+                    throw new UsageException('--save needs a file: --save=deploy.yaml');
+                }
             } else {
                 $rest[] = $word;
             }
         }
 
-        return new self(new Mode($format ?? OutputFormat::Text, $silent, $noInteraction), $rest);
+        return new self(new Mode($format ?? OutputFormat::Text, $silent, $noInteraction), $rest, $save);
     }
 
     /** @throws UsageException */

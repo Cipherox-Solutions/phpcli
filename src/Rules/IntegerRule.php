@@ -21,6 +21,11 @@ final class IntegerRule extends Rule
         }
     }
 
+    public function schema(): array
+    {
+        return array_filter(['type' => 'integer', 'minimum' => $this->minimum, 'maximum' => $this->maximum], static fn (mixed $value): bool => $value !== null);
+    }
+
     public function check(string $value): RuleResult
     {
         $number = filter_var($value, FILTER_VALIDATE_INT);

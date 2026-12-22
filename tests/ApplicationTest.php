@@ -377,7 +377,7 @@ final class ApplicationTest extends TestCase
         $terminal = ScriptedTerminal::interactive();
 
         self::assertSame(0, (new Application('tool', '', $terminal))->run([]));
-        self::assertStringContainsString('help  this list', $terminal->output());
+        self::assertMatchesRegularExpression('/help +this list/', $terminal->output());
     }
 
     public function testTerminalFailureExitsWithOne(): void

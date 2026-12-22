@@ -9,8 +9,9 @@ phpcli is a small PHP framework for command-line tools, strictly typed, with no 
 - [Arguments and rules](arguments.md): text, choice and yes/no arguments, defaults, rules, positions and `onlyWhen`
 - [Talking to the user](console.md): output, prompts, colors and exit codes
 - [Results, scripts and progress](results.md): returning a result, `--json`, `--output=kv`, `-s`, `-n`, progress
+- [Files, schemas and calls from PHP](files.md): `tool run steps.yaml`, `--save`, `tool schema`, `$app->call()`
 - [Testing a command](testing.md): `ScriptedTerminal`, scripted lines and key presses
 
 ## Upgrading
 
-- [From 0.3 to 0.5](upgrading.md): every changed call, old and new
+- [From 0.3 or 0.5 to 0.6](upgrading.md): every changed call, old and new

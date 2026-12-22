@@ -26,6 +26,10 @@ parameters:
         -
             identifier: ergebnis.finalInAbstractClass
             path: src/Command.php
+        # Rule exists to be extended: schema() is an optional override.
+        -
+            identifier: ergebnis.finalInAbstractClass
+            path: src/Rule.php
         # Commands throw UsageException directly, and its subclasses carry typed details; #[Open] is not used (D-0003).
         -
             identifier: icphp.classNotFinal

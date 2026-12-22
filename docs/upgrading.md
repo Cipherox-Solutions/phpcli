@@ -1,10 +1,26 @@
-# Upgrading from 0.3 to 0.5
+# Upgrading
+
+## From 0.5 to 0.6
+
+0.6 adds files as a third way to run a command ([files](files.md)). A command needs no change.
+
+```bash
+composer require cipherox/phpcli:^0.6
+```
+
+- `run` and `schema` are now built-in commands. A tool with a command of either name gets `InvalidDefinition` from `add()`; rename the command.
+- `save` is a reserved argument name, for `--save=file.yaml`. Rename an argument called `save`.
+- The command list and `help` show `run`, `schema` and the `--save` flag. A test that compares the whole list needs the new lines.
+- An unknown command and invalid values from a file or `call()` throw the new `UnknownCommandException` and `InvalidInputException`; both extend `UsageException`, so existing catches still work.
+- `Rule` has a new `schema()` method that returns `[]`. A custom rule may override it for editors.
+
+## From 0.3 to 0.5
 
 0.5 keeps the shape of a 0.3 command: `arguments()` returns a list of `Argument`, `usage()` returns call => meaning, and `run(Input, Console)` does the work. Most tools need only the version bump. What changed is below, most likely first.
 
 0.4.0 is superseded: it required Ironclad PHP at run time and replaced arrays with typed lists. 0.5 has no dependencies and takes arrays again. From 0.4, follow this page from the 0.3 column; the 0.4 types (`ArgumentList`, `ChoiceList`, `UsageList`, `StringMap`, `CommandMap`) are gone.
 
-## Composer
+### Composer
 
 PHP 8.4 or later, with `mbstring`. Nothing else.
 
@@ -14,7 +30,7 @@ composer require cipherox/phpcli:^0.5
 
 A project that added the Ironclad PHP repository for 0.4 can remove it, and `icphp/framework` too unless it uses it itself.
 
-## Output moved to STDERR
+### Output moved to STDERR
 
 STDOUT now holds only what a command produces, so a pipe or a file gets just that.
 
@@ -27,7 +43,7 @@ STDOUT now holds only what a command produces, so a pipe or a file gets just tha
 
 In tests, assertions on prompts or on `success()`, `warning()` and `muted()` messages move from `$terminal->output()` to `$terminal->errorOutput()`. A command whose `success()` line is its real output should print it with `line()`.
 
-## Global flags
+### Global flags
 
 These words are now read by the application, before or after the command name, and no longer reach the command:
 
@@ -39,7 +55,7 @@ A command that took `--json` or `--silent` itself now gets the global behaviour 
 
 An argument can no longer be named `help`, `silent`, `json`, `output` or `no-interaction`; `Application::add()` throws `InvalidDefinition` for it.
 
-## Rules are objects
+### Rules are objects
 
 | 0.3 | 0.5 |
 |---|---|
@@ -64,14 +80,14 @@ final class WritableRule extends Rule
 
 `validate()` returns a `ValueResult`: `isOk()`, then `->value`, or `->violation` with the argument and the reason.
 
-## Tables
+### Tables
 
 | 0.3 | 0.5 |
 |---|---|
 | `$console->table([['name' => 'web', 'state' => 'up']])` | `$console->table(Table::of('name', 'state')->row('web', 'up'))` |
 | `Table::render($rows)` | `Table::of(...)->row(...)->render()` |
 
-## Exceptions
+### Exceptions
 
 | 0.3 | 0.5 |
 |---|---|
@@ -88,11 +104,11 @@ A `catch (UsageException)` still catches every usage error.
 
 Several missing arguments are now named in one message: `Missing name=<value>, target=<value>.`
 
-## Exit codes
+### Exit codes
 
 `Application::EXIT_SUCCESS`, `EXIT_FAILURE`, `EXIT_USAGE` and `EXIT_CANCELLED` still work and are deprecated. The `ExitCode` enum replaces them: `ExitCode::Usage->value`.
 
-## Unchanged
+### Unchanged
 
 - `Application::run(array_slice($argv, 1))`, `add()`, `discover()`, `commands()`
 - `Argument::text()`, `choice($name, [...])`, `confirm()`, `withDefault()`, `atPosition()`, `onlyWhen()`
@@ -100,7 +116,7 @@ Several missing arguments are now named in one message: `Missing name=<value>, t
 - `Console::line()`, `write()`, `confirm()`, `choose($q, [...], $default)`, `ask()` without a rule, `isInteractive()`
 - `new ScriptedTerminal($lines, $keys, $interactive, $ansi)`, `nonInteractive()`, `output()`, `errorOutput()`, `hasUnreadInput()`
 
-## New, optional
+### New, optional
 
 - `$input->string()`, `int()` and `bool()` read declared arguments typed; `value()` and `flag()` are their old names.
 - `run()` may return a `Result`, printed as text, JSON or kv lines ([results](results.md)).

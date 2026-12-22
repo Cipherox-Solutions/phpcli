@@ -17,7 +17,7 @@ phpcli has no dependencies besides PHP. It is not on Packagist yet, so point Com
 
 ```bash
 composer config repositories.phpcli vcs https://github.com/Cipherox-Solutions/phpcli
-composer require cipherox/phpcli:^0.5
+composer require cipherox/phpcli:^0.6
 ```
 
 Composer reads the repository through GitHub's API, which allows 60 requests an hour without a token. If it stops with "Could not authenticate against github.com", give Composer a token (`composer config -g github-oauth.github.com <token>`) or let it clone with git instead:
@@ -109,7 +109,12 @@ $ tool deploy                                asks for target (arrow keys), uses 
 $ tool deploy -n                             "Missing target=<value>.", exit 2
 $ tool                                       menu of every command; each argument is asked
 $ tool help deploy                           summary, usage lines and arguments
+$ tool deploy --save=deploy.yaml             asks, then writes the values used as a file
+$ tool run deploy.yaml                       checks every step in the file, then runs them
+$ tool schema                                JSON Schema of the file, for editors
 ```
+
+The same declarations check a YAML or JSON file of steps and a call from PHP, `$app->call('deploy', ['target' => 'prod'])`, so the command line, files and code share one validated path.
 
 The menu, the help, the prompts and the flags come from these declarations; nothing else is written for them.
 
@@ -120,8 +125,9 @@ The menu, the help, the prompts and the flags come from these declarations; noth
 - [Arguments and rules](docs/arguments.md): text, choice and yes/no arguments, defaults, rules, positions and `onlyWhen`
 - [Talking to the user](docs/console.md): output, prompts, colors and exit codes
 - [Results, scripts and progress](docs/results.md): returning a result, `--json`, `--output=kv`, `-s`, `-n`, progress
+- [Files, schemas and calls from PHP](docs/files.md): `tool run steps.yaml`, `--save`, `tool schema`, `$app->call()`
 - [Testing a command](docs/testing.md): `ScriptedTerminal`, scripted lines and key presses
-- [Upgrading from 0.3](docs/upgrading.md): every changed call, old and new
+- [Upgrading from 0.3 or 0.5](docs/upgrading.md): every changed call, old and new
 
 Also on [cipherox.com/open-source/phpcli/docs/](https://cipherox.com/open-source/phpcli/docs/).
 

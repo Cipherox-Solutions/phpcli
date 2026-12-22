@@ -39,9 +39,40 @@ final class Messages
                 $failure->arguments,
             )) . '.',
             $failure instanceof InvalidValueException => self::violation($failure->violation, $failure->argument),
+            $failure instanceof InvalidInputException => implode("\n", array_map(self::inputProblem(...), $failure->problems)),
+            $failure instanceof UnknownCommandException => self::unknownCommand($failure->commandName, $failure->suggestion, ''),
             $failure instanceof NotInteractiveException => "'$failure->question' needs an answer, and the input is not interactive.",
             default => $failure->getMessage(),
         };
+    }
+
+    public static function inputProblem(InputProblem $problem): string
+    {
+        $detail = $problem->detail;
+        $text = match ($problem->kind) {
+            InputProblemKind::Unreadable => 'cannot be read',
+            InputProblemKind::UnsupportedFormat => 'use a .yaml, .yml or .json file',
+            InputProblemKind::Syntax => $detail,
+            InputProblemKind::NotAMap => 'must be a map of name: value',
+            InputProblemKind::NotAList => 'must be a list',
+            InputProblemKind::NotAValue => "must be text, a whole number or true/false, not $detail",
+            InputProblemKind::NotText => 'must be text, not true/false: quote it',
+            InputProblemKind::UnknownKey => "unknown key; use: $detail",
+            InputProblemKind::MissingKey => 'is missing',
+            InputProblemKind::NoSteps => 'has no steps',
+            InputProblemKind::UnknownCommand => "unknown command '$detail'" . ($problem->suggestion === null ? '' : "; did you mean '$problem->suggestion'?"),
+            InputProblemKind::UnknownArgument => "$detail has no argument by this name",
+            InputProblemKind::DeclaredOption => "is an argument of $detail: put it under with",
+            InputProblemKind::NoArgumentAtPosition => "words follow, but no argument is declared at position $detail",
+            InputProblemKind::NeededBeforeWords => 'needs a value, since words follow',
+            InputProblemKind::Missing => 'is required',
+            InputProblemKind::Invalid => self::violation(
+                $problem->violation ?? throw new \LogicException('An Invalid input problem carries its violation.'),
+                $problem->argument ?? throw new \LogicException('An Invalid input problem carries its argument.'),
+            ),
+            InputProblemKind::UnusedDefault => "no step's command declares this argument",
+        };
+        return "$problem->path: $text";
     }
 
     public static function cancelled(CancelledException $cancelled): string
@@ -54,8 +85,8 @@ final class Messages
 
     public static function unknownCommand(string $name, ?string $suggestion, string $toolName): string
     {
-        $hint = $suggestion === null ? "Run: $toolName help" : "Did you mean '$suggestion'?";
-        return "Unknown command '$name'. $hint";
+        $hint = $suggestion === null ? ($toolName === '' ? '' : " Run: $toolName help") : " Did you mean '$suggestion'?";
+        return "Unknown command '$name'.$hint";
     }
 
     private static function brokenRule(Violation $violation): RuleViolation
