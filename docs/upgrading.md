@@ -11,6 +11,8 @@ composer config repositories.icphp vcs https://github.com/Cipherox-Solutions/icp
 composer require icphp/framework:^0.2 cipherox/phpcli:^0.4
 ```
 
+Without a GitHub token, Composer may hit GitHub's API limit on these repositories; [Getting started](getting-started.md#install) shows the `no-api` form that clones with git instead.
+
 ## The entry point
 
 | 0.3 | 0.4 |

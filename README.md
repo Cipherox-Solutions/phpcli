@@ -22,6 +22,13 @@ composer require icphp/framework:^0.2 cipherox/phpcli:^0.4
 
 phpcli needs only `icphp/core` (typed lists, maps and results). Ironclad PHP publishes it inside `icphp/framework`, so for now that package and its dependencies (about 50 packages, mostly Symfony components) come along.
 
+Composer reads these repositories through GitHub's API, which allows 60 requests an hour without a token. If it stops with "Could not authenticate against github.com", give Composer a token (`composer config -g github-oauth.github.com <token>`) or let it clone with git instead:
+
+```bash
+composer config repositories.icphp '{"type": "vcs", "url": "https://github.com/Cipherox-Solutions/icphp-public", "no-api": true}'
+composer config repositories.phpcli '{"type": "vcs", "url": "https://github.com/Cipherox-Solutions/phpcli", "no-api": true}'
+```
+
 ## A tool in two files
 
 `bin/tool`:
