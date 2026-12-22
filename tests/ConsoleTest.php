@@ -7,7 +7,6 @@ namespace Cipherox\PhpCli\Tests;
 use Cipherox\PhpCli\CancelledException;
 use Cipherox\PhpCli\CancelReason;
 use Cipherox\PhpCli\Choice;
-use Cipherox\PhpCli\ChoiceList;
 use Cipherox\PhpCli\Console;
 use Cipherox\PhpCli\InvalidDefinition;
 use Cipherox\PhpCli\NotInteractiveException;
@@ -25,7 +24,8 @@ final class ConsoleTest extends TestCase
         $terminal = ScriptedTerminal::interactive('', 'eighty', '80');
 
         self::assertSame('80', (new Console($terminal))->ask('Port', null, Rule::integer(1, 65535)));
-        self::assertSame("  An answer is needed.\n  must be a whole number\n", $terminal->errorOutput());
+        self::assertSame("? Port   An answer is needed.\n? Port   must be a whole number\n? Port ", $terminal->errorOutput());
+        self::assertSame('', $terminal->output());
     }
 
     public function testAskTakesTheDefaultOnAnEmptyAnswer(): void
@@ -41,7 +41,7 @@ final class ConsoleTest extends TestCase
         self::assertTrue($console->confirm('Go?'));
         self::assertTrue($console->confirm('Again?', true));
         self::assertStringContainsString('Answer y or n.', $terminal->errorOutput());
-        self::assertStringContainsString('[Y/n]', $terminal->output());
+        self::assertStringContainsString('[Y/n]', $terminal->errorOutput());
     }
 
     public function testChooseWithKeysReturnsTheValue(): void
@@ -50,13 +50,13 @@ final class ConsoleTest extends TestCase
             ->withKeys(new KeyPress(Key::Up), KeyPress::character('x'), new KeyPress(Key::Enter))
             ->withAnsi();
 
-        self::assertSame('c', (new Console($terminal))->choose('Pick', Choice::list('a', 'b', 'c')));
+        self::assertSame('c', (new Console($terminal))->choose('Pick', ['a', 'b', 'c']));
     }
 
     public function testChooseByNumberValueOrDefault(): void
     {
         $console = new Console(ScriptedTerminal::interactive('2', 'c', ''));
-        $choices = new ChoiceList(new Choice('a', 'first'), new Choice('b'), new Choice('c'));
+        $choices = ['a' => 'first', 'b' => '', 'c' => ''];
 
         self::assertSame('b', $console->choose('Pick', $choices));
         self::assertSame('c', $console->choose('Pick', $choices));
@@ -68,7 +68,7 @@ final class ConsoleTest extends TestCase
         $terminal = ScriptedTerminal::interactive()->withKeys(new KeyPress(Key::Escape))->withAnsi();
 
         try {
-            (new Console($terminal))->choose('Pick', Choice::list('a'));
+            (new Console($terminal))->choose('Pick', ['a']);
             self::fail('Esc should cancel.');
         } catch (CancelledException $cancelled) {
             self::assertSame(CancelReason::Escape, $cancelled->reason);
@@ -98,13 +98,13 @@ final class ConsoleTest extends TestCase
     public function testChooseWithADefaultThatIsNotAChoiceFails(): void
     {
         $this->expectException(InvalidDefinition::class);
-        (new Console(ScriptedTerminal::interactive()))->choose('Pick', Choice::list('a'), 'b');
+        (new Console(ScriptedTerminal::interactive()))->choose('Pick', ['a'], 'b');
     }
 
     public function testChooseWithoutChoicesFails(): void
     {
         $this->expectException(InvalidDefinition::class);
-        (new Console(ScriptedTerminal::interactive()))->choose('Pick', new ChoiceList());
+        (new Console(ScriptedTerminal::interactive()))->choose('Pick', []);
     }
 
     public function testOutputGoesToTheRightStream(): void
@@ -116,7 +116,7 @@ final class ConsoleTest extends TestCase
         $console->error('broken');
         $console->table(Table::of('a')->row('x'));
 
-        self::assertSame("\033[32mdone\033[0m\na\n-\nx\n", $terminal->output());
-        self::assertSame("\033[31mbroken\033[0m\n", $terminal->errorOutput());
+        self::assertSame("a\n-\nx\n", $terminal->output());
+        self::assertSame("\033[32mdone\033[0m\n\033[31mbroken\033[0m\n", $terminal->errorOutput());
     }
 }

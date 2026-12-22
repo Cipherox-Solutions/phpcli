@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0f74f7597b5467f3097dc61aecd5094f",
+    "content-hash": "d893b750b3c46d4d8b731242be159f42",
     "packages": [
         {
             "name": "cuyz/valinor",

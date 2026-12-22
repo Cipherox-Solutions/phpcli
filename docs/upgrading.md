@@ -1,80 +1,51 @@
-# Upgrading from 0.3 to 0.4
+# Upgrading from 0.3 to 0.5
 
-0.4 rebuilds phpcli on Ironclad PHP's typed core: arrays in the public API became typed lists, maps and objects, closures became classes, and every failure has its own exception. The behaviour on the command line is the same: the same prompts, messages and exit codes.
+0.5 keeps the shape of a 0.3 command: `arguments()` returns a list of `Argument`, `usage()` returns call => meaning, and `run(Input, Console)` does the work. Most tools need only the version bump. What changed is below, most likely first.
+
+0.4.0 is superseded: it required Ironclad PHP at run time and replaced arrays with typed lists. 0.5 has no dependencies and takes arrays again. From 0.4, follow this page from the 0.3 column; the 0.4 types (`ArgumentList`, `ChoiceList`, `UsageList`, `StringMap`, `CommandMap`) are gone.
 
 ## Composer
 
-PHP 8.4 or later. Add the Ironclad PHP repository next to phpcli's, and require both:
+PHP 8.4 or later, with `mbstring`. Nothing else.
 
 ```bash
-composer config repositories.icphp vcs https://github.com/Cipherox-Solutions/icphp-public
-composer require icphp/framework:^0.2 cipherox/phpcli:^0.4
+composer require cipherox/phpcli:^0.5
 ```
 
-Without a GitHub token, Composer may hit GitHub's API limit on these repositories; [Getting started](getting-started.md#install) shows the `no-api` form that clones with git instead.
+A project that added the Ironclad PHP repository for 0.4 can remove it, and `icphp/framework` too unless it uses it itself.
 
-## The entry point
+## Output moved to STDERR
 
-| 0.3 | 0.4 |
-|---|---|
-| `$application->run(array_slice($argv, 1))` | `$application->run(...array_slice($argv, 1))` |
-| `$application->run(['deploy', 'target=prod'])` | `$application->run('deploy', 'target=prod')` |
-| `$application->commands()` returns `array<string, Command>` | returns a `CommandMap`; `->get($name)`, `->keys()`, `->toArray()` |
+STDOUT now holds only what a command produces, so a pipe or a file gets just that.
 
-## Exit codes
+| Written by | 0.3 | 0.5 |
+|---|---|---|
+| `line()`, `write()`, `table()` | STDOUT | STDOUT; STDERR with `--json` or `--output=kv` |
+| `success()`, `warning()`, `muted()` | STDOUT | STDERR, hidden by `-s` |
+| prompts and choice lists | STDOUT | STDERR |
+| `error()` | STDERR | STDERR |
 
-| 0.3 | 0.4 |
-|---|---|
-| `Application::EXIT_SUCCESS` | `ExitCode::Success->value` |
-| `Application::EXIT_FAILURE` | `ExitCode::Failure->value` |
-| `Application::EXIT_USAGE` | `ExitCode::Usage->value` |
-| `Application::EXIT_CANCELLED` | `ExitCode::Cancelled->value` |
+In tests, assertions on prompts or on `success()`, `warning()` and `muted()` messages move from `$terminal->output()` to `$terminal->errorOutput()`. A command whose `success()` line is its real output should print it with `line()`.
 
-`run()` still returns an `int`.
+## Global flags
 
-## Declaring a command
+These words are now read by the application, before or after the command name, and no longer reach the command:
 
-```php
-// 0.3
-public function arguments(): array
-{
-    return [
-        Argument::choice('action', ['list', 'set'])->atPosition(0),
-        Argument::choice('scope', ['user' => 'this user', 'machine' => 'every user'])->withDefault('user'),
-    ];
-}
+- `-s`, `--silent`
+- `--json`, `--output=…`
+- `-n`, `--no-interaction`
 
-public function usage(): array
-{
-    return ['set NAME=VALUE' => 'set a variable'];
-}
+A command that took `--json` or `--silent` itself now gets the global behaviour instead. Words after `--` are passed through as before.
 
-// 0.4
-public function arguments(): ArgumentList
-{
-    return new ArgumentList(
-        Argument::choice('action', Choice::list('list', 'set'))->atPosition(0),
-        Argument::choice('scope', new ChoiceList(new Choice('user', 'this user'), new Choice('machine', 'every user')))
-            ->withDefault('user'),
-    );
-}
+An argument can no longer be named `help`, `silent`, `json`, `output` or `no-interaction`; `Application::add()` throws `InvalidDefinition` for it.
 
-public function usage(): UsageList
-{
-    return new UsageList(new Usage('set NAME=VALUE', 'set a variable'));
-}
-```
+## Rules are objects
 
-- `Choice::list('a', 'b')` is a `ChoiceList` of choices without descriptions; `new Choice($value, $description)` adds one.
-- `withDefault`, `atPosition` and `onlyWhen` are unchanged.
-- A command that uses `#[\Override]` keeps it; the method names did not change.
-
-## Rules
-
-| 0.3 | 0.4 |
+| 0.3 | 0.5 |
 |---|---|
 | `Rule::integer(1, 10)` returned a `Closure` | returns a `Rule`; the call is the same |
 | `->withRule(fn (string $v): ?string => …)` | `->withRule(new MyRule())`, a class that extends `Rule` |
+| `$console->ask($q, $default, fn (string $v): ?string => …)` | `$console->ask($q, $default, new MyRule())` |
 | `$argument->check($value): ?string` | `$argument->validate($value): ValueResult` |
 
 ```php
@@ -85,40 +56,27 @@ final class WritableRule extends Rule
         if (is_writable($value)) {
             return RuleResult::ok($value);
         }
+
         return RuleResult::err(RuleViolation::custom($value, 'not writable'));
     }
 }
 ```
 
-## Input
+`validate()` returns a `ValueResult`: `isOk()`, then `->value`, or `->violation` with the argument and the reason.
 
-| 0.3 | 0.4 |
-|---|---|
-| `$input->undeclaredOptions()` returned `array<string, string>` | returns a `StringMap`: `->isEmpty()`, `->get()`, `->keys()`, `foreach`, or `->toArray()` |
-| `$input->options()` returned an array | returns a `StringMap` |
-| `$input->positionals()` returned a list | returns a `StringList` |
-| `$input->value('undeclared')` threw `LogicException` | throws `InvalidDefinition`, still a `LogicException` |
+## Tables
 
-`value()`, `flag()`, `option()` and `positional()` are unchanged.
-
-A check such as `$variables === []` on `undeclaredOptions()` is now always false; use `->isEmpty()`. A map built from an array literal goes through `StringMap::fromIterable([...])`.
-
-## Console
-
-| 0.3 | 0.4 |
+| 0.3 | 0.5 |
 |---|---|
 | `$console->table([['name' => 'web', 'state' => 'up']])` | `$console->table(Table::of('name', 'state')->row('web', 'up'))` |
-| `$console->ask($q, $default, fn (string $v): ?string => …)` | `$console->ask($q, $default, new MyRule())` |
-| `$console->choose($q, ['eu' => 'Frankfurt'], 'eu')` | `$console->choose($q, new ChoiceList(new Choice('eu', 'Frankfurt')), 'eu')` |
-
-`line`, `write`, `success`, `warning`, `muted`, `error`, `confirm`, `ask` without a rule and `isInteractive` are unchanged.
+| `Table::render($rows)` | `Table::of(...)->row(...)->render()` |
 
 ## Exceptions
 
-| 0.3 | 0.4 |
+| 0.3 | 0.5 |
 |---|---|
 | `new UsageException('message')` | unchanged; it now extends `PhpCliException` |
-| a missing argument in a script: `UsageException` | `MissingArgumentException`, a `UsageException` |
+| a missing argument in a script: `UsageException` | `MissingArgumentException`, a `UsageException`; `$arguments` lists every missing one |
 | an invalid value in a script: `UsageException` | `InvalidValueException`, a `UsageException` |
 | a prompt in a non-interactive run: `UsageException` | `NotInteractiveException`, a `UsageException` |
 | Esc or closed input: `CancelledException` | the same, with `->reason` (`CancelReason::Escape` or `InputClosed`) |
@@ -128,16 +86,23 @@ A check such as `$variables === []` on `undeclaredOptions()` is now always false
 
 A `catch (UsageException)` still catches every usage error.
 
-## Testing
+Several missing arguments are now named in one message: `Missing name=<value>, target=<value>.`
 
-| 0.3 | 0.4 |
-|---|---|
-| `new ScriptedTerminal(['a', 'b'])` | `ScriptedTerminal::interactive('a', 'b')` |
-| `new ScriptedTerminal(['a', null])` | `ScriptedTerminal::interactive('a', null)` |
-| `new ScriptedTerminal([], [new KeyPress(Key::Down)])` | `ScriptedTerminal::interactive()->withKeys(new KeyPress(Key::Down))` |
-| `new ScriptedTerminal([], [], true, true)` | `ScriptedTerminal::interactive()->withAnsi()` |
-| `ScriptedTerminal::nonInteractive()` | unchanged |
+## Exit codes
 
-`output()`, `errorOutput()` and `hasUnreadInput()` are unchanged. Reading past the script throws a `LogicException`, as before.
+`Application::EXIT_SUCCESS`, `EXIT_FAILURE`, `EXIT_USAGE` and `EXIT_CANCELLED` still work and are deprecated. The `ExitCode` enum replaces them: `ExitCode::Usage->value`.
 
-A list of lines held in a variable is spread: `ScriptedTerminal::interactive(...$lines)`.
+## Unchanged
+
+- `Application::run(array_slice($argv, 1))`, `add()`, `discover()`, `commands()`
+- `Argument::text()`, `choice($name, [...])`, `confirm()`, `withDefault()`, `atPosition()`, `onlyWhen()`
+- `Input::value()`, `flag()`, `option()`, `options()`, `positional()`, `positionals()`, `undeclaredOptions()`
+- `Console::line()`, `write()`, `confirm()`, `choose($q, [...], $default)`, `ask()` without a rule, `isInteractive()`
+- `new ScriptedTerminal($lines, $keys, $interactive, $ansi)`, `nonInteractive()`, `output()`, `errorOutput()`, `hasUnreadInput()`
+
+## New, optional
+
+- `$input->string()`, `int()` and `bool()` read declared arguments typed; `value()` and `flag()` are their old names.
+- `run()` may return a `Result`, printed as text, JSON or kv lines ([results](results.md)).
+- `$console->progress()` shows work in steps for the run.
+- `ScriptedTerminal::interactive(...$lines)`, `->withKeys()`, `->withAnsi()` script a terminal step by step.

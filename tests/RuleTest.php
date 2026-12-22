@@ -20,7 +20,7 @@ final class RuleTest extends TestCase
         self::assertTrue(Rule::pattern('/^[a-z]+$/', 'lower case')->check('abc')->isOk());
         $port = Rule::integer(1, 65535)->check('443');
         self::assertTrue($port->isOk());
-        self::assertSame('443', $port->value());
+        self::assertSame('443', $port->value);
     }
 
     public function testEachRuleReportsItsKind(): void
@@ -39,13 +39,13 @@ final class RuleTest extends TestCase
     public function testViolationCarriesItsDetails(): void
     {
         $belowMinimum = Rule::integer(2)->check('1');
-        self::assertTrue($belowMinimum->isErr());
-        self::assertSame(2, $belowMinimum->error()->limit);
-        self::assertSame('1', $belowMinimum->error()->value);
+        $violation = $belowMinimum->violation ?? self::fail('1 is below the minimum.');
+        self::assertSame(2, $violation->limit);
+        self::assertSame('1', $violation->value);
 
         $noMatch = Rule::pattern('/^[a-z]+$/', 'lower case')->check('Abc');
-        self::assertTrue($noMatch->isErr());
-        self::assertSame('lower case', $noMatch->error()->message);
+        self::assertFalse($noMatch->isOk());
+        self::assertSame('lower case', $noMatch->violation?->message);
     }
 
     public function testInvalidPatternFailsAtDeclaration(): void
@@ -63,7 +63,7 @@ final class RuleTest extends TestCase
     private static function assertKind(RuleViolationKind $kind, Rule $rule, string $value): void
     {
         $result = $rule->check($value);
-        self::assertTrue($result->isErr(), "'$value' should break the rule");
-        self::assertSame($kind, $result->error()->kind);
+        self::assertFalse($result->isOk(), "'$value' should break the rule");
+        self::assertSame($kind, $result->violation?->kind);
     }
 }

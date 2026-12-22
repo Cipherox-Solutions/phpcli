@@ -11,7 +11,6 @@ use Cipherox\PhpCli\RuleViolationKind;
 
 final class ExistingDirectoryRule extends Rule
 {
-    #[\Override]
     public function check(string $value): RuleResult
     {
         return is_dir($value)

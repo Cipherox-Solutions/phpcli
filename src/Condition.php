@@ -4,16 +4,15 @@ declare(strict_types=1);
 
 namespace Cipherox\PhpCli;
 
-use Icphp\Core\StringList;
-
 /** An argument applies only when an earlier argument holds one of these values. */
 final readonly class Condition
 {
+    /** @param list<string> $values */
     public function __construct(
         public string $argument,
-        public StringList $values,
+        public array $values,
     ) {
-        if ($values->isEmpty()) {
+        if ($values === []) {
             throw new InvalidDefinition("A condition on '$argument' needs at least one value.");
         }
     }

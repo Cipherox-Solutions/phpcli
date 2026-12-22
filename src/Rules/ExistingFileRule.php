@@ -11,7 +11,6 @@ use Cipherox\PhpCli\RuleViolationKind;
 
 final class ExistingFileRule extends Rule
 {
-    #[\Override]
     public function check(string $value): RuleResult
     {
         return is_file($value)

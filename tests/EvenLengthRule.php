@@ -10,7 +10,6 @@ use Cipherox\PhpCli\RuleViolation;
 
 final class EvenLengthRule extends Rule
 {
-    #[\Override]
     public function check(string $value): RuleResult
     {
         return strlen($value) % 2 === 0

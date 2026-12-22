@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Cipherox\PhpCli;
 
-use Icphp\Core\StringList;
-use Icphp\Core\StringMap;
-
 /**
  * What the command was called with.
  *
@@ -19,18 +16,23 @@ final readonly class Input
 {
     private const string OPTION_NAME = '[A-Za-z_][A-Za-z0-9_.-]*';
 
+    /**
+     * @param list<string> $positionals
+     * @param array<string, string> $options
+     * @param array<string, string> $argumentValues
+     */
     public function __construct(
-        private StringList $positionals = new StringList(),
-        private StringMap $options = new StringMap(),
-        private StringMap $argumentValues = new StringMap(),
+        private array $positionals = [],
+        private array $options = [],
+        private array $argumentValues = [],
     ) {
     }
 
-    /** Parses the words after the command name. */
-    public static function fromTokens(string ...$tokens): self
+    /** @param list<string> $tokens the words after the command name */
+    public static function fromTokens(array $tokens): self
     {
         $positionals = [];
-        $options = new StringMap();
+        $options = [];
         $onlyPositionalsFollow = false;
 
         foreach ($tokens as $token) {
@@ -39,67 +41,86 @@ final readonly class Input
             } elseif ($token === '--') {
                 $onlyPositionalsFollow = true;
             } elseif (preg_match('/^(?:--)?(' . self::OPTION_NAME . ')=(.*)$/s', $token, $match) === 1) {
-                $options = $options->with($match[1], $match[2]);
+                $options[$match[1]] = $match[2];
             } elseif (preg_match('/^--(' . self::OPTION_NAME . ')$/', $token, $match) === 1) {
-                $options = $options->with($match[1], 'y');
+                $options[$match[1]] = 'y';
             } else {
                 $positionals[] = $token;
             }
         }
 
-        return new self(new StringList(...$positionals), $options);
+        return new self($positionals, $options);
     }
 
-    public function withArgumentValues(StringMap $argumentValues): self
+    /** @param array<string, string> $argumentValues */
+    public function withArgumentValues(array $argumentValues): self
     {
         return new self($this->positionals, $this->options, $argumentValues);
     }
 
     public function positional(int $index): ?string
     {
-        return $this->positionals->has($index) ? $this->positionals->get($index) : null;
+        return $this->positionals[$index] ?? null;
     }
 
-    public function positionals(): StringList
+    /** @return list<string> */
+    public function positionals(): array
     {
         return $this->positionals;
     }
 
     public function option(string $name): ?string
     {
-        return $this->options->has($name) ? $this->options->get($name) : null;
+        return $this->options[$name] ?? null;
     }
 
-    /** Every name=value given, declared as an argument or not. */
-    public function options(): StringMap
+    /** @return array<string, string> every name=value given, declared as an argument or not */
+    public function options(): array
     {
         return $this->options;
     }
 
-    /** The options that are not declared arguments of the command. */
-    public function undeclaredOptions(): StringMap
+    /** @return array<string, string> the options that are not declared arguments of the command */
+    public function undeclaredOptions(): array
     {
-        $undeclared = new StringMap();
-        foreach ($this->options as $name => $value) {
-            if (!$this->argumentValues->has($name)) {
-                $undeclared = $undeclared->with($name, $value);
-            }
-        }
-        return $undeclared;
+        return array_diff_key($this->options, $this->argumentValues);
     }
 
     /** The value of a declared argument, given or asked. */
-    public function value(string $argumentName): string
+    public function string(string $argumentName): string
     {
-        if (!$this->argumentValues->has($argumentName)) {
+        if (!array_key_exists($argumentName, $this->argumentValues)) {
             throw new InvalidDefinition("'$argumentName' is not a declared argument of this command.");
         }
-        return $this->argumentValues->get($argumentName);
+        return $this->argumentValues[$argumentName];
     }
 
     /** A declared confirm argument as a bool. */
+    public function bool(string $argumentName): bool
+    {
+        return $this->string($argumentName) === 'y';
+    }
+
+    /** A declared argument as an integer. Declare it withRule(Rule::integer()) so a wrong value is a usage error. */
+    public function int(string $argumentName): int
+    {
+        $value = $this->string($argumentName);
+        $number = filter_var($value, FILTER_VALIDATE_INT);
+        if (!is_int($number)) {
+            throw new InvalidDefinition("Argument '$argumentName' is '$value', not a whole number: declare it withRule(Rule::integer()).");
+        }
+        return $number;
+    }
+
+    /** The same as string(). */
+    public function value(string $argumentName): string
+    {
+        return $this->string($argumentName);
+    }
+
+    /** The same as bool(). */
     public function flag(string $argumentName): bool
     {
-        return $this->value($argumentName) === 'y';
+        return $this->bool($argumentName);
     }
 }

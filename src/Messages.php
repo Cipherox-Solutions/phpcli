@@ -11,7 +11,7 @@ final class Messages
     {
         return match ($violation->reason) {
             ViolationReason::Empty => "$argument->name must not be empty",
-            ViolationReason::NotAChoice => "$argument->name must be one of: " . implode(', ', $argument->choiceValues()->toArray()),
+            ViolationReason::NotAChoice => "$argument->name must be one of: " . implode(', ', $argument->choiceValues()),
             ViolationReason::NotYesOrNo => "$argument->name must be y or n",
             ViolationReason::BrokenRule => "$argument->name: " . self::ruleViolation(self::brokenRule($violation)),
         };
@@ -34,8 +34,10 @@ final class Messages
     public static function usage(UsageException $failure): string
     {
         return match (true) {
-            $failure instanceof MissingArgumentException => 'Missing '
-                . ($failure->argument->position === null ? "{$failure->argument->name}=<value>" : "<{$failure->argument->name}>") . '.',
+            $failure instanceof MissingArgumentException => 'Missing ' . implode(', ', array_map(
+                static fn (Argument $argument): string => $argument->position === null ? "$argument->name=<value>" : "<$argument->name>",
+                $failure->arguments,
+            )) . '.',
             $failure instanceof InvalidValueException => self::violation($failure->violation, $failure->argument),
             $failure instanceof NotInteractiveException => "'$failure->question' needs an answer, and the input is not interactive.",
             default => $failure->getMessage(),
@@ -50,10 +52,10 @@ final class Messages
         };
     }
 
-    public static function unknownCommand(UnknownCommand $unknown, string $toolName): string
+    public static function unknownCommand(string $name, ?string $suggestion, string $toolName): string
     {
-        $hint = $unknown->suggestion === null ? "Run: $toolName help" : "Did you mean '$unknown->suggestion'?";
-        return "Unknown command '$unknown->name'. $hint";
+        $hint = $suggestion === null ? "Run: $toolName help" : "Did you mean '$suggestion'?";
+        return "Unknown command '$name'. $hint";
     }
 
     private static function brokenRule(Violation $violation): RuleViolation

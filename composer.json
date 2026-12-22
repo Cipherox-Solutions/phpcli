@@ -1,6 +1,6 @@
 {
     "name": "cipherox/phpcli",
-    "description": "A small, strictly typed PHP framework for command-line tools: one class per command, missing arguments asked interactively, key=value for scripts. Built on Ironclad PHP.",
+    "description": "A small, strictly typed PHP framework for command-line tools: one class per command, missing arguments asked interactively, key=value for scripts. No runtime dependencies.",
     "type": "library",
     "license": "Apache-2.0",
     "keywords": ["cli", "console", "command-line", "prompt", "interactive", "strict"],
@@ -13,8 +13,7 @@
     },
     "require": {
         "php": ">=8.4",
-        "ext-mbstring": "*",
-        "icphp/core": "^0.2"
+        "ext-mbstring": "*"
     },
     "require-dev": {
         "ergebnis/phpstan-rules": "^2.19",
@@ -40,8 +39,7 @@
     "scripts": {
         "test": "phpunit",
         "analyse": "phpstan analyse --memory-limit=1G --no-progress",
-        "types": "icphp-core check",
-        "check": ["@types", "@analyse", "@test"]
+        "check": ["@analyse", "@test"]
     },
     "config": {
         "sort-packages": true,

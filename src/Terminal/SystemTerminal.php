@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Cipherox\PhpCli\Terminal;
 
 use Cipherox\PhpCli\TerminalException;
-use Icphp\Core\Attribute\Throws;
 
 /** The real console: STDIN, STDOUT and STDERR of the PHP process. */
 final class SystemTerminal implements Terminal
@@ -59,14 +58,14 @@ final class SystemTerminal implements Terminal
         return $line === false ? null : rtrim($line, "\r\n");
     }
 
-    #[Throws(TerminalException::class)]
+    /** @throws TerminalException */
     public function readKey(): KeyPress
     {
         return $this->isWindows ? $this->readWindowsKey() : $this->readPosixKey();
     }
 
     // PHP has no raw console input on Windows; PowerShell's ReadKey is the one portable way to get arrow keys.
-    #[Throws(TerminalException::class)]
+    /** @throws TerminalException */
     private function readWindowsKey(): KeyPress
     {
         $output = shell_exec(
@@ -91,7 +90,7 @@ final class SystemTerminal implements Terminal
         };
     }
 
-    #[Throws(TerminalException::class)]
+    /** @throws TerminalException */
     private function readPosixKey(): KeyPress
     {
         $savedMode = $this->readTerminalMode();

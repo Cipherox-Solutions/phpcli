@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Cipherox\PhpCli;
 
-/** A required argument was not given, and nobody can be asked for it. */
+/** Required arguments were not given, and nobody can be asked for them. Names every one that is missing. */
 final class MissingArgumentException extends UsageException
 {
-    public function __construct(public readonly Argument $argument)
+    /** @param non-empty-list<Argument> $arguments */
+    public function __construct(public readonly array $arguments)
     {
-        parent::__construct("Missing argument '$argument->name'.");
+        $names = implode(', ', array_map(static fn (Argument $argument): string => $argument->name, $arguments));
+        parent::__construct("Missing arguments: $names.");
     }
 }

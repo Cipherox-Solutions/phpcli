@@ -4,48 +4,69 @@ declare(strict_types=1);
 
 namespace Cipherox\PhpCli;
 
+use Cipherox\PhpCli\Output\HiddenProgress;
+use Cipherox\PhpCli\Output\LineProgress;
+use Cipherox\PhpCli\Output\LiveProgress;
+use Cipherox\PhpCli\Output\ResultWriter;
 use Cipherox\PhpCli\Terminal\Key;
 use Cipherox\PhpCli\Terminal\Terminal;
-use Icphp\Core\Attribute\Throws;
+use Closure;
 
-/** What a command uses to talk to the user: output, tables and prompts. */
+/**
+ * What a command uses to talk to the user. STDOUT carries only the result: write(), line(), table() and the
+ * Result a command returns. Everything else (messages, prompts, progress, errors) goes to STDERR.
+ * The mode decides what is shown: --json and --output=kv move write(), line() and table() to STDERR so STDOUT
+ * parses; --silent hides messages and progress; error() is always shown.
+ */
 final readonly class Console
 {
-    public function __construct(private Terminal $terminal)
-    {
+    public function __construct(
+        private Terminal $terminal,
+        private Mode $mode = new Mode(),
+    ) {
     }
 
+    public function mode(): Mode
+    {
+        return $this->mode;
+    }
+
+    /** Whether prompts can be answered: a terminal, without --no-interaction or --silent. */
     public function isInteractive(): bool
     {
-        return $this->terminal->isInteractive();
+        return $this->terminal->isInteractive() && !$this->mode->noInteraction && !$this->mode->silent;
     }
 
     public function write(string $text): void
     {
-        $this->terminal->write($text);
+        if (!$this->mode->isMachine()) {
+            $this->terminal->write($text);
+        } elseif (!$this->mode->silent) {
+            $this->terminal->writeError($text);
+        }
     }
 
     public function line(string $text = ''): void
     {
-        $this->terminal->write($text . "\n");
+        $this->write($text . "\n");
     }
 
     public function success(string $text): void
     {
-        $this->line($this->style('32', $text));
+        $this->message($this->style('32', $text));
     }
 
     public function warning(string $text): void
     {
-        $this->line($this->style('33', $text));
+        $this->message($this->style('33', $text));
     }
 
     public function muted(string $text): void
     {
-        $this->line($this->style('2', $text));
+        $this->message($this->style('2', $text));
     }
 
-    /** Goes to STDERR, so it stays visible when the output is piped. */
+    /** Always shown, on STDERR, so it stays visible when the output is piped. */
     public function error(string $text): void
     {
         $this->terminal->writeError($this->style('31', $text) . "\n");
@@ -56,13 +77,50 @@ final readonly class Console
         $this->write($table->render());
     }
 
-    /** Asks until the answer is not empty and passes the rule. */
-    #[Throws(CancelledException::class, NotInteractiveException::class)]
+    /** Writes a result to STDOUT for the mode: text, JSON or kv lines. Returning it from run() does the same. */
+    public function result(Result $result): void
+    {
+        $this->terminal->write(ResultWriter::render($result, $this->mode->format));
+    }
+
+    /**
+     * Runs work done in steps and shows how far it is, as the mode allows:
+     *
+     *   $console->progress(count($files), function (Progress $progress) use ($files): void {
+     *       foreach ($files as $file) {
+     *           copy($file, $target);
+     *           $progress->advance(label: $file);
+     *       }
+     *   });
+     *
+     * @template T
+     * @param Closure(Progress): T $work
+     * @return T what the work returns
+     */
+    public function progress(int $total, Closure $work): mixed
+    {
+        $view = match (true) {
+            $this->mode->silent => new HiddenProgress(),
+            $this->terminal->isInteractive() && $this->terminal->supportsColor() => new LiveProgress($this->terminal),
+            default => new LineProgress($this->terminal),
+        };
+        try {
+            return $work(new Progress($total, $view));
+        } finally {
+            $view->finish();
+        }
+    }
+
+    /**
+     * Asks until the answer is not empty and passes the rule.
+     *
+     * @throws CancelledException|NotInteractiveException
+     */
     public function ask(string $question, ?string $default = null, ?Rule $rule = null): string
     {
         $this->requireInteractive($question);
         while (true) {
-            $this->write($this->style('36', '?') . " $question" . ($default !== null ? $this->style('2', " ($default)") : '') . ' ');
+            $this->prompt($this->style('36', '?') . " $question" . ($default !== null ? $this->style('2', " ($default)") : '') . ' ');
             $answer = trim($this->readLineOrCancel());
             if ($answer === '' && $default !== null) {
                 $answer = $default;
@@ -72,19 +130,19 @@ final readonly class Console
                 continue;
             }
             $result = $rule?->check($answer) ?? RuleResult::ok($answer);
-            if ($result->isOk()) {
-                return $result->value();
+            if ($result->violation === null) {
+                return $answer;
             }
-            $this->error('  ' . Messages::ruleViolation($result->error()));
+            $this->error('  ' . Messages::ruleViolation($result->violation));
         }
     }
 
-    #[Throws(CancelledException::class, NotInteractiveException::class)]
+    /** @throws CancelledException|NotInteractiveException */
     public function confirm(string $question, bool $default = false): bool
     {
         $this->requireInteractive($question);
         while (true) {
-            $this->write($this->style('36', '?') . " $question " . $this->style('2', $default ? '[Y/n]' : '[y/N]') . ' ');
+            $this->prompt($this->style('36', '?') . " $question " . $this->style('2', $default ? '[Y/n]' : '[y/N]') . ' ');
             $answer = strtolower(trim($this->readLineOrCancel()));
             if ($answer === '') {
                 return $default;
@@ -99,53 +157,72 @@ final readonly class Console
         }
     }
 
-    /** Arrow keys and Enter where the terminal allows it, a numbered list otherwise. Esc cancels. Returns the value. */
-    #[Throws(CancelledException::class, NotInteractiveException::class, TerminalException::class)]
-    public function choose(string $question, ChoiceList $choices, ?string $default = null): string
+    /**
+     * Arrow keys and Enter where the terminal allows it, a numbered list otherwise. Esc cancels. Returns the value.
+     *
+     * @param array<int|string, string> $choices a list of values, or value => description
+     * @throws CancelledException|NotInteractiveException|TerminalException
+     */
+    public function choose(string $question, array $choices, ?string $default = null): string
     {
-        if ($choices->isEmpty()) {
-            throw new InvalidDefinition("'$question' has no choices.");
-        }
-        $values = array_map(static fn (Choice $choice): string => $choice->value, $choices->toArray());
-        $defaultIndex = $default === null ? 0 : array_search($default, $values, true);
-        if ($defaultIndex === false) {
-            throw new InvalidDefinition("Default '$default' of '$question' is not one of its choices.");
-        }
-        $this->requireInteractive($question);
-        $this->line($this->style('36', '?') . " $question");
-
-        if ($this->terminal->supportsKeys() && $this->terminal->supportsColor()) {
-            return $choices->get($this->chooseWithKeys($choices, $defaultIndex))->value;
-        }
-        return $this->chooseByNumber($choices, $defaultIndex);
+        return $this->chooseFrom($question, Choice::listFrom($choices), $default);
     }
 
-    /** Asks for a declared argument until the answer is valid for it. */
-    #[Throws(CancelledException::class, NotInteractiveException::class, TerminalException::class)]
+    /**
+     * Asks for a declared argument until the answer is valid for it.
+     *
+     * @throws CancelledException|NotInteractiveException|TerminalException
+     */
     public function askFor(Argument $argument): string
     {
         $question = $argument->description === '' ? $argument->name : "$argument->name: $argument->description";
         while (true) {
             $answer = match ($argument->type) {
-                ArgumentType::Choice => $this->choose($question, $argument->choices, $argument->default),
+                ArgumentType::Choice => $this->chooseFrom($question, $argument->choices, $argument->default),
                 ArgumentType::Confirm => $this->confirm($question, $argument->default === 'y') ? 'y' : 'n',
                 ArgumentType::Text => $this->ask($question, $argument->default),
             };
             $result = $argument->validate($argument->normalize($answer));
-            if ($result->isOk()) {
-                return $result->value();
+            if ($result->violation === null) {
+                return $argument->normalize($answer);
             }
-            $this->error('  ' . Messages::violation($result->error(), $argument));
+            $this->error('  ' . Messages::violation($result->violation, $argument));
         }
     }
 
-    #[Throws(CancelledException::class, TerminalException::class)]
-    private function chooseWithKeys(ChoiceList $choices, int $selectedIndex): int
+    /**
+     * @param list<Choice> $choices
+     * @throws CancelledException|NotInteractiveException|TerminalException
+     */
+    private function chooseFrom(string $question, array $choices, ?string $default): string
     {
-        $count = $choices->count();
-        $this->write("\033[?25l");
+        if ($choices === []) {
+            throw new InvalidDefinition("'$question' has no choices.");
+        }
+        $values = array_map(static fn (Choice $choice): string => $choice->value, $choices);
+        $defaultIndex = $default === null ? 0 : array_search($default, $values, true);
+        if ($defaultIndex === false) {
+            throw new InvalidDefinition("Default '$default' of '$question' is not one of its choices.");
+        }
+        $this->requireInteractive($question);
+        $this->prompt($this->style('36', '?') . " $question\n");
+
+        if ($this->terminal->supportsKeys() && $this->terminal->supportsColor()) {
+            return $values[$this->chooseWithKeys($choices, $defaultIndex)] ?? throw new \LogicException('The selected choice is out of range.');
+        }
+        return $this->chooseByNumber($choices, $defaultIndex);
+    }
+
+    /**
+     * @param list<Choice> $choices
+     * @throws CancelledException|TerminalException
+     */
+    private function chooseWithKeys(array $choices, int $selectedIndex): int
+    {
+        $count = count($choices);
+        $this->prompt("\033[?25l");
         try {
-            $this->write($this->renderChoices($choices, $selectedIndex));
+            $this->prompt($this->renderChoices($choices, $selectedIndex));
             while (true) {
                 $press = $this->terminal->readKey();
                 $next = match ($press->key) {
@@ -159,25 +236,28 @@ final readonly class Console
                     return $selectedIndex;
                 }
                 $selectedIndex = $next;
-                $this->write("\033[{$count}A" . $this->renderChoices($choices, $selectedIndex));
+                $this->prompt("\033[{$count}A" . $this->renderChoices($choices, $selectedIndex));
             }
         } finally {
-            $this->write("\033[?25h");
+            $this->prompt("\033[?25h");
         }
     }
 
-    #[Throws(CancelledException::class)]
-    private function chooseByNumber(ChoiceList $choices, int $defaultIndex): string
+    /**
+     * @param list<Choice> $choices
+     * @throws CancelledException
+     */
+    private function chooseByNumber(array $choices, int $defaultIndex): string
     {
-        $this->write($this->renderChoices($choices, null));
+        $this->prompt($this->renderChoices($choices, null));
         while (true) {
-            $this->write('  number or value' . $this->style('2', ' (' . ($defaultIndex + 1) . ')') . ' ');
+            $this->prompt('  number or value' . $this->style('2', ' (' . ($defaultIndex + 1) . ')') . ' ');
             $answer = trim($this->readLineOrCancel());
             if ($answer === '') {
-                return $choices->get($defaultIndex)->value;
+                return ($choices[$defaultIndex] ?? throw new \LogicException('The default choice is out of range.'))->value;
             }
-            if (ctype_digit($answer) && $choices->has((int) $answer - 1)) {
-                return $choices->get((int) $answer - 1)->value;
+            if (ctype_digit($answer) && array_key_exists((int) $answer - 1, $choices)) {
+                return $choices[(int) $answer - 1]->value;
             }
             foreach ($choices as $choice) {
                 if ($choice->value === $answer) {
@@ -188,7 +268,8 @@ final readonly class Console
         }
     }
 
-    private function renderChoices(ChoiceList $choices, ?int $selectedIndex): string
+    /** @param list<Choice> $choices */
+    private function renderChoices(array $choices, ?int $selectedIndex): string
     {
         $width = 0;
         foreach ($choices as $choice) {
@@ -209,18 +290,30 @@ final readonly class Console
         return $selectedIndex === null ? str_replace("\r\033[2K", '', $output) : $output;
     }
 
-    #[Throws(CancelledException::class)]
+    /** @throws CancelledException */
     private function readLineOrCancel(): string
     {
         return $this->terminal->readLine() ?? throw new CancelledException(CancelReason::InputClosed);
     }
 
-    #[Throws(NotInteractiveException::class)]
+    /** @throws NotInteractiveException */
     private function requireInteractive(string $question): void
     {
-        if (!$this->terminal->isInteractive()) {
+        if (!$this->isInteractive()) {
             throw new NotInteractiveException($question);
         }
+    }
+
+    private function message(string $text): void
+    {
+        if (!$this->mode->silent) {
+            $this->terminal->writeError($text . "\n");
+        }
+    }
+
+    private function prompt(string $text): void
+    {
+        $this->terminal->writeError($text);
     }
 
     private function style(string $code, string $text): string

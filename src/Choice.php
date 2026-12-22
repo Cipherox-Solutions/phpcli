@@ -16,9 +16,21 @@ final readonly class Choice
         }
     }
 
-    /** Choices without descriptions: Choice::list('user', 'machine'). */
-    public static function list(string ...$values): ChoiceList
+    /**
+     * Reads choices as declared: a list of values, or value => description.
+     *
+     * @param array<int|string, string> $choices
+     * @return list<self>
+     */
+    public static function listFrom(array $choices): array
     {
-        return new ChoiceList(...array_map(static fn (string $value): self => new self($value), array_values($values)));
+        if (array_is_list($choices)) {
+            return array_map(static fn (string $value): self => new self($value), $choices);
+        }
+        $parsed = [];
+        foreach ($choices as $value => $description) {
+            $parsed[] = new self((string) $value, $description);
+        }
+        return $parsed;
     }
 }

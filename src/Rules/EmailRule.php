@@ -11,7 +11,6 @@ use Cipherox\PhpCli\RuleViolationKind;
 
 final class EmailRule extends Rule
 {
-    #[\Override]
     public function check(string $value): RuleResult
     {
         return filter_var($value, FILTER_VALIDATE_EMAIL) !== false

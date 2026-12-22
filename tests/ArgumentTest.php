@@ -6,13 +6,11 @@ namespace Cipherox\PhpCli\Tests;
 
 use Cipherox\PhpCli\Argument;
 use Cipherox\PhpCli\Choice;
-use Cipherox\PhpCli\ChoiceList;
 use Cipherox\PhpCli\InvalidDefinition;
 use Cipherox\PhpCli\Rule;
 use Cipherox\PhpCli\RuleViolationKind;
 use Cipherox\PhpCli\Violation;
 use Cipherox\PhpCli\ViolationReason;
-use Icphp\Core\StringMap;
 use PHPUnit\Framework\TestCase;
 
 final class ArgumentTest extends TestCase
@@ -23,37 +21,38 @@ final class ArgumentTest extends TestCase
 
         $ok = $port->validate('8080');
         self::assertTrue($ok->isOk());
-        self::assertSame('8080', $ok->value());
+        self::assertSame('8080', $ok->value);
 
         $tooHigh = $port->validate('70000');
-        self::assertTrue($tooHigh->isErr());
-        self::assertSame(ViolationReason::BrokenRule, $tooHigh->error()->reason);
-        self::assertSame(RuleViolationKind::AboveMaximum, $tooHigh->error()->rule?->kind);
-        self::assertSame(65535, $tooHigh->error()->rule->limit);
+        $violation = $tooHigh->violation ?? self::fail('70000 should break the rule.');
+        self::assertSame(ViolationReason::BrokenRule, $violation->reason);
+        $broken = $violation->rule ?? self::fail('A broken rule should say which.');
+        self::assertSame(RuleViolationKind::AboveMaximum, $broken->kind);
+        self::assertSame(65535, $broken->limit);
 
         $empty = $port->validate('');
-        self::assertTrue($empty->isErr());
-        self::assertSame(ViolationReason::Empty, $empty->error()->reason);
-        self::assertSame('port', $empty->error()->argument);
+        $violation = $empty->violation ?? self::fail('An empty value should fail.');
+        self::assertSame(ViolationReason::Empty, $violation->reason);
+        self::assertSame('port', $violation->argument);
         self::assertTrue($port->isRequired());
     }
 
     public function testChoiceAcceptsOnlyItsValues(): void
     {
-        $scope = Argument::choice('scope', Choice::list('user', 'machine'));
+        $scope = Argument::choice('scope', ['user', 'machine']);
 
-        self::assertSame(['user', 'machine'], $scope->choiceValues()->toArray());
+        self::assertSame(['user', 'machine'], $scope->choiceValues());
         self::assertTrue($scope->validate('machine')->isOk());
         $wrong = $scope->validate('system');
-        self::assertTrue($wrong->isErr());
-        self::assertSame(ViolationReason::NotAChoice, $wrong->error()->reason);
+        self::assertFalse($wrong->isOk());
+        self::assertSame(ViolationReason::NotAChoice, $wrong->violation?->reason);
     }
 
     public function testChoicesWithDescriptions(): void
     {
-        $language = Argument::choice('language', new ChoiceList(new Choice('en', 'English'), new Choice('es', 'Spanish')));
+        $language = Argument::choice('language', ['en' => 'English', 'es' => 'Spanish']);
 
-        self::assertSame('Spanish', $language->choices->get(1)->description);
+        self::assertEquals([new Choice('en', 'English'), new Choice('es', 'Spanish')], $language->choices);
     }
 
     public function testConfirmNormalizesAnswers(): void
@@ -64,8 +63,8 @@ final class ArgumentTest extends TestCase
         self::assertSame('n', $force->normalize('0'));
         self::assertSame('maybe', $force->normalize('maybe'));
         $wrong = $force->validate('maybe');
-        self::assertTrue($wrong->isErr());
-        self::assertSame(ViolationReason::NotYesOrNo, $wrong->error()->reason);
+        self::assertFalse($wrong->isOk());
+        self::assertSame(ViolationReason::NotYesOrNo, $wrong->violation?->reason);
         self::assertSame('n', $force->default);
         self::assertFalse($force->isRequired());
     }
@@ -76,22 +75,22 @@ final class ArgumentTest extends TestCase
 
         self::assertSame('<scope>', $scope->usageLabel());
         self::assertSame('scope=', Argument::text('scope')->usageLabel());
-        self::assertTrue($scope->appliesGiven((new StringMap())->with('action', 'unset')));
-        self::assertFalse($scope->appliesGiven((new StringMap())->with('action', 'list')));
-        self::assertTrue(Argument::text('x')->appliesGiven(new StringMap()));
+        self::assertTrue($scope->appliesGiven(['action' => 'unset']));
+        self::assertFalse($scope->appliesGiven(['action' => 'list']));
+        self::assertTrue(Argument::text('x')->appliesGiven([]));
     }
 
     public function testConditionOnAnUndeclaredArgumentFails(): void
     {
         $this->expectException(InvalidDefinition::class);
         $this->expectExceptionMessage("Argument 'scope' depends on 'action', which must be declared before it.");
-        Argument::text('scope')->onlyWhen('action', 'set')->appliesGiven(new StringMap());
+        Argument::text('scope')->onlyWhen('action', 'set')->appliesGiven([]);
     }
 
     public function testInvalidDefaultFailsAtDeclaration(): void
     {
         $this->expectException(InvalidDefinition::class);
-        Argument::choice('scope', Choice::list('user', 'machine'))->withDefault('system');
+        Argument::choice('scope', ['user', 'machine'])->withDefault('system');
     }
 
     public function testInvalidNameFails(): void
@@ -109,7 +108,7 @@ final class ArgumentTest extends TestCase
     public function testEmptyChoiceListFails(): void
     {
         $this->expectException(InvalidDefinition::class);
-        Argument::choice('scope', new ChoiceList());
+        Argument::choice('scope', []);
     }
 
     public function testEmptyChoiceValueFails(): void

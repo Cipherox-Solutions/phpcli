@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Cipherox\PhpCli;
 
-use Icphp\Core\Attribute\Throws;
-
 /**
  * One command of a tool. Extend it, fill in summary() and run(), and register it with Application::add()
  * or put it in a folder given to Application::discover().
@@ -16,11 +14,13 @@ abstract class Command
     abstract public function summary(): string;
 
     /**
-     * Returns the exit code: 0 (ExitCode::Success->value) for success. Throw UsageException for a wrong call;
+     * Does the work. Return an exit code (ExitCode::Success->value is 0), or a Result to have it written
+     * for the mode (text, --json, --output=kv) with exit code 0. Throw UsageException for a wrong call;
      * the prompts of Console throw CancelledException, NotInteractiveException and TerminalException.
+     *
+     * @throws UsageException|CancelledException|TerminalException
      */
-    #[Throws(UsageException::class, CancelledException::class, TerminalException::class)]
-    abstract public function run(Input $input, Console $console): int;
+    abstract public function run(Input $input, Console $console): int|Result;
 
     /** The word that runs it: the class name without "Command", in kebab-case (DeployAppCommand → deploy-app). */
     public function name(): string
@@ -30,16 +30,25 @@ abstract class Command
         return strtolower(preg_replace('/(?<=[a-z0-9])(?=[A-Z])/', '-', $withoutSuffix) ?? $withoutSuffix);
     }
 
-    /** The named values the command needs. Missing ones are asked when the terminal is interactive. */
-    public function arguments(): ArgumentList
+    /**
+     * The named values the command needs, in the order they are asked. Missing ones are asked when the
+     * terminal is interactive.
+     *
+     * @return list<Argument>
+     */
+    public function arguments(): array
     {
-        return new ArgumentList();
+        return [];
     }
 
-    /** Example calls for the help page. */
-    public function usage(): UsageList
+    /**
+     * Example calls for the help page: the words after the command name => what the call does.
+     *
+     * @return array<string, string>
+     */
+    public function usage(): array
     {
-        return new UsageList();
+        return [];
     }
 
     /** Longer text shown under the summary on the command's help page. */

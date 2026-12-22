@@ -48,4 +48,16 @@ final class ScriptedTerminalTest extends TestCase
         $this->expectException(LogicException::class);
         ScriptedTerminal::interactive()->readKey();
     }
+
+    public function testConstructorTakesTheWholeScript(): void
+    {
+        $terminal = new ScriptedTerminal(['yes'], [new KeyPress(Key::Enter)], interactive: true, ansi: true);
+
+        self::assertTrue($terminal->isInteractive());
+        self::assertTrue($terminal->supportsKeys());
+        self::assertTrue($terminal->supportsColor());
+        self::assertSame('yes', $terminal->readLine());
+        self::assertSame(Key::Enter, $terminal->readKey()->key);
+        self::assertFalse($terminal->hasUnreadInput());
+    }
 }

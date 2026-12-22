@@ -27,7 +27,6 @@ final class PatternRule extends Rule
         }
     }
 
-    #[\Override]
     public function check(string $value): RuleResult
     {
         return preg_match($this->regularExpression, $value) === 1

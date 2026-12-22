@@ -21,7 +21,6 @@ final class IntegerRule extends Rule
         }
     }
 
-    #[\Override]
     public function check(string $value): RuleResult
     {
         $number = filter_var($value, FILTER_VALIDATE_INT);

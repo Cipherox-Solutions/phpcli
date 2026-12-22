@@ -6,10 +6,19 @@ Declare arguments in `arguments()`. Each one is parsed, checked, asked for when 
 
 ```php
 Argument::text('name', 'description');
-Argument::choice('scope', Choice::list('user', 'machine'));
-Argument::choice('target', new ChoiceList(new Choice('staging', 'test server'), new Choice('prod', 'live')));
-Argument::confirm('force')->withDefault(false);                   // stored as y or n
+
+Argument::choice('scope', ['user', 'machine']);
+
+Argument::choice('target', [
+    'staging' => 'test server',
+    'prod' => 'live',
+]);
+
+Argument::confirm('force')
+    ->withDefault(false);           // stored as y or n
 ```
+
+`arguments()` returns a list of them. The application checks the list when the command is added: only `Argument` objects, no name twice, and no name taken by a global flag (`help`, `silent`, `json`, `output`, `no-interaction`).
 
 | Kind | Asked as | Accepts |
 |---|---|---|
@@ -26,9 +35,14 @@ A default that fails its own rules is a mistake in the code and throws when the 
 ## Rules
 
 ```php
-Argument::text('port')->withRule(Rule::integer(1, 65535));
-Argument::text('slug')->withRule(Rule::pattern('/^[a-z-]+$/', 'lower case and dashes'));
-Argument::text('dir')->withRule(new WritableRule());
+Argument::text('port')
+    ->withRule(Rule::integer(1, 65535));
+
+Argument::text('slug')
+    ->withRule(Rule::pattern('/^[a-z-]+$/', 'lower case and dashes'));
+
+Argument::text('dir')
+    ->withRule(new WritableRule());
 ```
 
 Ready-made rules:
@@ -45,7 +59,9 @@ Ready-made rules:
 A rule of your own extends `Rule` and returns a `RuleResult`: the value when it is fine, or a `RuleViolation` that says what is wrong.
 
 ```php
-use Cipherox\PhpCli\{Rule, RuleResult, RuleViolation};
+use Cipherox\PhpCli\Rule;
+use Cipherox\PhpCli\RuleResult;
+use Cipherox\PhpCli\RuleViolation;
 
 final class WritableRule extends Rule
 {
@@ -59,25 +75,35 @@ final class WritableRule extends Rule
 }
 ```
 
-`Argument::validate($value)` runs an argument's own checks (not empty, one of the choices, y or n, then its rules) and returns a `ValueResult`: the value, or a `Violation` naming the argument and the reason. The application turns a violation into the message the user sees.
+`Argument::validate($value)` runs an argument's own checks (not empty, one of the choices, y or n, then its rules) and returns a `ValueResult`: `isOk()`, then `->value`, or `->violation` naming the argument and the reason. The application turns a violation into the message the user sees.
 
 ## Positions
 
-`->atPosition(0)` reads the value from a word instead of `name=value`, and both work. With `Argument::choice('action', Choice::list('list', 'plan'))->atPosition(0)`, `tool win plan` and `tool win action=plan` are the same call, and the menu offers the actions as a list.
+`->atPosition(0)` reads the value from a word instead of `name=value`, and both work. With `Argument::choice('action', ['list', 'plan'])->atPosition(0)`, `tool win plan` and `tool win action=plan` are the same call, and the menu offers the actions as a list.
 
 ## Arguments that apply only sometimes
 
 `->onlyWhen('action', 'set', 'unset')` makes an argument apply only to some values of an earlier one.
 
 ```php
-public function arguments(): ArgumentList
+public function arguments(): array
 {
-    return new ArgumentList(
-        Argument::choice('action', Choice::list('list', 'set', 'unset'))->atPosition(0),
-        Argument::text('name')->atPosition(1)->onlyWhen('action', 'set', 'unset'),
-        Argument::choice('scope', Choice::list('user', 'machine'))->withDefault('user')->onlyWhen('action', 'set', 'unset'),
-        Argument::confirm('secret')->withDefault(false)->onlyWhen('action', 'set'),
-    );
+    return [
+        Argument::choice('action', ['list', 'set', 'unset'])
+            ->atPosition(0),
+
+        Argument::text('name')
+            ->atPosition(1)
+            ->onlyWhen('action', 'set', 'unset'),
+
+        Argument::choice('scope', ['user', 'machine'])
+            ->withDefault('user')
+            ->onlyWhen('action', 'set', 'unset'),
+
+        Argument::confirm('secret')
+            ->withDefault(false)
+            ->onlyWhen('action', 'set'),
+    ];
 }
 ```
 

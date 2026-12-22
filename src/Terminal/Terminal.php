@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Cipherox\PhpCli\Terminal;
 
 use Cipherox\PhpCli\TerminalException;
-use Icphp\Core\Attribute\Throws;
 
 /**
  * Everything the framework reads from or writes to the user goes through this,
@@ -28,6 +27,6 @@ interface Terminal
     /** One line without its line ending, or null when input is closed. */
     public function readLine(): ?string;
 
-    #[Throws(TerminalException::class)]
+    /** @throws TerminalException */
     public function readKey(): KeyPress;
 }

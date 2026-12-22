@@ -57,4 +57,22 @@ final class TableTest extends TestCase
         $this->expectException(InvalidDefinition::class);
         Table::of();
     }
+
+    public function testDuplicateColumnsFail(): void
+    {
+        $this->expectException(InvalidDefinition::class);
+        Table::of('name', 'name');
+    }
+
+    public function testJsonHasOneObjectPerRow(): void
+    {
+        $table = Table::of('name', 'size')
+            ->row('a.txt', 3)
+            ->row('b.txt', null);
+
+        self::assertSame(
+            '[{"name":"a.txt","size":3},{"name":"b.txt","size":null}]',
+            json_encode($table, JSON_THROW_ON_ERROR),
+        );
+    }
 }

@@ -1,3 +1,4 @@
+# Ironclad PHP's rule set, in development only: phpcli itself has no runtime dependencies.
 includes:
     - vendor/icphp/framework/packages/core/preset.neon
 
@@ -11,14 +12,35 @@ parameters:
         checkedExceptionClasses:
             - Cipherox\PhpCli\PhpCliException
     ergebnis:
-        # The generated lists and maps use ternaries, and they read better than if blocks in short helpers.
+        # Short value mappings read better as a ternary than as an if block.
         noTernary:
             enabled: false
     ignoreErrors:
+        # phpcli has no generator or runtime dependency, so list<Argument>, @param and @throws stay in docblocks (D-0003).
+        -
+            identifier: icphp.typeDocblock
+        # Declarations stay plain arrays, as in phpcli 0.3: arguments(), usage(), choices, Input's lists (D-0003).
+        -
+            identifier: icphp.arrayInPublicApi
         # Command exists to be extended: arguments(), usage() and description() are optional overrides.
         -
             identifier: ergebnis.finalInAbstractClass
             path: src/Command.php
+        # Commands throw UsageException directly, and its subclasses carry typed details; #[Open] is not used (D-0003).
+        -
+            identifier: icphp.classNotFinal
+            path: src/UsageException.php
+        # usage() returns call => meaning, as in phpcli 0.3 (D-0003).
+        -
+            identifier: icphp.stringKeyedArray
         -
             identifier: icphp.missingThrows
             path: tests/*
+        # The test declares wrong arguments and usage on purpose, to check Application::add() rejects them.
+        -
+            identifier: return.type
+            path: tests/RegistrationTest.php
+        # Deprecated 0.3 aliases of the ExitCode enum, kept so tools written for 0.3 run unchanged.
+        -
+            identifier: icphp.constantValueSet
+            path: src/Application.php
